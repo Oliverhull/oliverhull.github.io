@@ -13,7 +13,7 @@
   var FAST = /[?&]fast/.test(location.search);
   var IDLE_MS = FAST ? 1000 : 60000;
   var CODE = '67891';
-  var STEP = 13;                       // width of one digit on a wheel
+  var STEP = 24;                       // width of one digit on a wheel
 
   /* ---------- the sequence ---------- */
   var PATTERNS = ["5678", "6789", "135", "215", "672"], PATTERN_CHANCE = 70, MUTATION_CHANCE = 35;
@@ -37,41 +37,40 @@
   /* ---------- styles ---------- */
   var st = document.createElement('style');
   st.textContent =
-    '#lock{position:fixed;right:22px;bottom:14px;width:104px;height:206px;z-index:50;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45));transition:opacity .4s}' +
+    '#lock{position:fixed;right:22px;bottom:14px;width:104px;height:228px;z-index:50;filter:drop-shadow(0 4px 6px rgba(0,0,0,.35));transition:opacity .4s}' +
     '#lock svg{display:block;width:100%;height:100%;overflow:visible}' +
     '#lock .strip{transition:transform .7s cubic-bezier(.3,.1,.25,1)}' +
-    '#lock .shackle{transform-origin:22px 64px;transition:transform .45s cubic-bezier(.3,1.6,.5,1)}' + '#lock.opened .frame{stroke:#3f3;filter:drop-shadow(0 0 2px #3f3)}' +
+    '#lock.opened .frame{stroke:#3f3;filter:drop-shadow(0 0 3px #3f3)}' +
     '#lock .x{opacity:0}#lock.fail .x{opacity:1}#lock.fail{animation:lkshake .45s}' +
     '@keyframes lkshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(2px)}}' +
     '#lockx{position:absolute;top:-4px;right:-6px;width:20px;height:20px;border-radius:50%;border:1px solid #333;background:#eee;font:bold 12px/1 Arial,sans-serif;color:#111;cursor:pointer;padding:0}' +
-    '@media (max-width:700px){#lock{width:84px;height:166px;right:12px;bottom:10px}}';
+    '@media (max-width:700px){#lock{width:84px;height:184px;right:12px;bottom:10px}}';
   document.head.appendChild(st);
 
-  /* ---------- drawing ---------- */
+  /* ---------- drawing: the photo of the padlock, with live number wheels over its windows ---------- */
+  var WIN_X = 191, WIN_W = 48, WIN_H = 20, WIN_Y = [222, 262, 301, 339, 378];
   function svg() {
-    var s = '<svg viewBox="0 -26 100 198"><defs>' +
-      '<linearGradient id="lkChrome" x1="0" x2="1"><stop offset="0" stop-color="#8a8f94"/><stop offset=".35" stop-color="#ffffff"/><stop offset=".6" stop-color="#b9bec3"/><stop offset="1" stop-color="#5d6267"/></linearGradient>' +
-      '<linearGradient id="lkBody" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#3a3a3a"/><stop offset=".5" stop-color="#151515"/><stop offset="1" stop-color="#050505"/></linearGradient>' +
-      '<linearGradient id="lkWheel" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset=".7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></linearGradient>' +
-      '<linearGradient id="lkSide" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".7"/><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset=".7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".7"/></linearGradient>';
-    for (var i = 0; i < 5; i++) s += '<clipPath id="lkc' + i + '"><rect x="52" y="' + (76 + i * 17) + '" width="38" height="13" rx="2"/></clipPath>';
+    var s = '<svg viewBox="44 -34 222 486"><defs>' +
+      '<linearGradient id="lkShade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".45"/><stop offset=".25" stop-color="#000" stop-opacity="0"/><stop offset=".75" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></linearGradient>' +
+      '<linearGradient id="lkSide" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".5" stop-color="#000" stop-opacity="0"/><stop offset=".55" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>';
+    for (var i = 0; i < 5; i++) s += '<clipPath id="lkc' + i + '"><rect x="' + WIN_X + '" y="' + WIN_Y[i] + '" width="' + WIN_W + '" height="' + WIN_H + '"/></clipPath>';
     s += '</defs>';
-    // shackle (slides up when it opens)
-    s += '<g class="shackle"><path d="M22 110 L22 30 A28 28 0 0 1 78 30 L78 66" fill="none" stroke="url(#lkChrome)" stroke-width="11"/></g>';
-    // body
-    s += '<path d="M8 58 L92 58 Q96 58 96 62 L96 166 Q96 170 92 170 L8 170 Q4 170 4 166 L4 62 Q4 58 8 58 Z" fill="url(#lkBody)"/>' +
-      '<path d="M4 92 L26 80 L26 150 L4 142 Z" fill="#000" opacity=".35"/>' +
-      '<rect x="48" y="70" width="46" height="92" rx="4" fill="#0b0b0b" stroke="#2c2c2c" stroke-width="1"/>';
-    // wheels
+    s += '<g class="shackle"><image href="lock/shackle.png" x="0" y="0" width="309" height="210"/></g>';
+    s += '<image href="lock/body.png" x="0" y="0" width="309" height="450"/>';
     for (var w = 0; w < 5; w++) {
-      var y = 76 + w * 17, strip = '';
-      for (var k = 0; k < 27; k++) strip += '<text x="' + (k * STEP) + '" y="' + (y + 6.8) + '" text-anchor="middle" dominant-baseline="central" font-family="Arial,Helvetica,sans-serif" font-weight="bold" font-size="10" fill="#111">' + ((k % 9) + 1) + '</text>' +
-        '<line x1="' + (k * STEP + STEP / 2) + '" y1="' + y + '" x2="' + (k * STEP + STEP / 2) + '" y2="' + (y + 13) + '" stroke="#777" stroke-width=".4"/>';
-      s += '<g clip-path="url(#lkc' + w + ')"><rect x="52" y="' + y + '" width="38" height="13" fill="#e9ebee"/>' +
-        '<g class="strip" data-w="' + w + '">' + strip + '</g>' +
-        '<rect x="52" y="' + y + '" width="38" height="13" fill="url(#lkSide)"/><rect x="52" y="' + y + '" width="38" height="13" fill="url(#lkWheel)"/></g>' +
-        '<rect class="frame" x="64.5" y="' + (y - .5) + '" width="13" height="14" fill="none" stroke="#c9a227" stroke-width=".7"/>' +
-        '<g class="x" stroke="#e3131b" stroke-width="1.6" stroke-linecap="round"><line x1="65.5" y1="' + (y + .5) + '" x2="76.5" y2="' + (y + 12.5) + '"/><line x1="76.5" y1="' + (y + .5) + '" x2="65.5" y2="' + (y + 12.5) + '"/></g>';
+      var y = WIN_Y[w], strip = '';
+      for (var k = 0; k < 27; k++) {
+        var x = k * STEP;
+        strip += '<rect x="' + x + '" y="' + y + '" width="' + STEP + '" height="' + WIN_H + '" fill="#9b9b9b"/>' +
+          '<rect x="' + (x + 2.5) + '" y="' + y + '" width="' + (STEP - 5) + '" height="' + WIN_H + '" fill="#f6f6f6"/>' +
+          '<rect x="' + (x + 2.5) + '" y="' + y + '" width="1.5" height="' + WIN_H + '" fill="#cfcfcf"/>' +
+          '<text x="' + (x + STEP / 2) + '" y="' + (y + WIN_H / 2 + .5) + '" text-anchor="middle" dominant-baseline="central" font-family="Helvetica,Arial,sans-serif" font-size="17" fill="#111">' + ((k % 9) + 1) + '</text>';
+      }
+      s += '<g clip-path="url(#lkc' + w + ')"><g class="strip">' + strip + '</g>' +
+        '<rect x="' + WIN_X + '" y="' + y + '" width="' + WIN_W + '" height="' + WIN_H + '" fill="url(#lkSide)"/>' +
+        '<rect x="' + WIN_X + '" y="' + y + '" width="' + WIN_W + '" height="' + WIN_H + '" fill="url(#lkShade)"/></g>' +
+        '<rect class="frame" x="' + (WIN_X - 1) + '" y="' + (y - 1) + '" width="' + (WIN_W + 2) + '" height="' + (WIN_H + 2) + '" fill="none" stroke="none" stroke-width="2"/>' +
+        '<g class="x" stroke="#e3131b" stroke-width="3" stroke-linecap="round"><line x1="' + (WIN_X + 2) + '" y1="' + (y + 1) + '" x2="' + (WIN_X + WIN_W - 2) + '" y2="' + (y + WIN_H - 1) + '"/><line x1="' + (WIN_X + WIN_W - 2) + '" y1="' + (y + 1) + '" x2="' + (WIN_X + 2) + '" y2="' + (y + WIN_H - 1) + '"/></g>';
     }
     return s + '</svg>';
   }
@@ -83,7 +82,7 @@
   function place(w, idx, animate) {
     var g = box.querySelectorAll('.strip')[w];
     g.style.transition = animate ? '' : 'none';
-    g.style.transform = 'translateX(' + (71 - idx * STEP) + 'px)';
+    g.style.transform = 'translateX(' + (WIN_X - idx * STEP) + 'px)';   // the left number is the one that counts
     if (!animate) g.getBoundingClientRect();   // apply at once before transitions come back
   }
 
@@ -113,7 +112,7 @@
     opening = true; clearTimeout(timer);
     var sh = box.querySelector('.shackle');
     box.classList.add('opened');                                    // the wheels light up
-    sh.style.transition = 'none'; sh.style.transform = 'translateY(-14px)';   // and it is simply open, no animation
+    sh.style.transition = 'none'; sh.style.transform = 'translateY(-30px)';   // and it is simply open, no animation
     setTimeout(function () { location.href = 'sequence.html'; }, 1800);
   }
 
