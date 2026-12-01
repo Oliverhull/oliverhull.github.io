@@ -21,7 +21,7 @@
  <table width="100%" border="0" cellpadding="14" cellspacing="0"><tr><td>
  <font size="5"><b><a href="home.html" target="view">Oliver Hull</a></b></font>
  <p><a href="home.html" target="view"><b>Work</b></a> &nbsp; <a href="info.html" target="view">Info</a> &nbsp; <a href="OliverHull_2024_300DPI.pdf" target="_blank">PDF&nbsp;&#8599;</a></p>
- <p class="filt"><a href="home.html" target="view" onclick="show('')" id="f-">All</a> &nbsp; <a href="solo.html" target="view" onclick="show('solo')" id="f-solo"><span class="mk" data-n="1">&#9671;</span><u>Solo</u></a> &nbsp; <a href="collab.html" target="view" onclick="show('collab')" id="f-collab"><span class="mk" data-n="2">&#9671;&#9671;</span>Collaborations</a></p>
+ <p class="filt"><a href="home.html" target="view" onclick="show('')" id="f-"><span class="mk inf">&#8734;</span>All</a> &nbsp; <a href="solo.html" target="view" onclick="show('solo')" id="f-solo"><span class="mk" data-n="1">&#9671;</span><u>Solo</u></a> &nbsp; <a href="collab.html" target="view" onclick="show('collab')" id="f-collab"><span class="mk" data-n="2">&#9671;&#9671;</span>Collaborations</a></p>
  <table class="worklist" border="0" cellpadding="2" cellspacing="0">
 <tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2026</font></td><td valign="top"><a href="work/message-depth.html" target="view">Message Depth</a></td></tr>
 <tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2026</font></td><td valign="top"><a href="work/the-fountain.html" target="view">The Fountain</a></td></tr>
@@ -55,7 +55,7 @@
 <td valign="top"><iframe name="view" id="view" src="home.html" width="100%" frameborder="0" scrolling="no" style="display:block;height:100vh;border:0" onload="scrollTo(0,0)"></iframe></td>
 </tr>
 </table>
-<script src="lock.js?v=1796167501"></script>
+<script src="lock.js?v=1796167670"></script>
 <script>
 // the frame grows to fit each page, so the whole site scrolls as one page
 function fit(h){document.getElementById('view').style.height=Math.max(h, innerWidth<700?300:innerHeight)+'px';}
@@ -64,6 +64,7 @@ function show(c){
   var rows=document.querySelectorAll('.worklist tr');
   for(var i=0;i<rows.length;i++) rows[i].style.display=(!c||(' '+rows[i].getAttribute('data-c')+' ').indexOf(' '+c+' ')>=0)?'':'none';
   // one diamond for solo, two for collaborations; filled when that view is on
+  document.getElementById('f-').firstChild.style.opacity=(c?'.4':'1');   // the infinity sign is solid when everything is showing
   ['solo','collab'].forEach(function(k){var m=document.getElementById('f-'+k).firstChild,n=+m.getAttribute('data-n');m.innerHTML=new Array(n+1).join(k===c?'&#9670;':'&#9671;');});
 }
 // old links like oliverhull.com/#random-cube still open the right work
