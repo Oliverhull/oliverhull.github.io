@@ -2,9 +2,10 @@
    Oliver's random number sequence, on a combination padlock.
    After a minute with no mouse, keyboard, scroll or touch, a padlock
    appears at the bottom of the screen. Its five wheels roll, one after
-   another, to the next digits of the sequence (1–9). If the wheels ever
-   happen to read 6 7 8 9 1, the lock springs open and takes you to the
-   random number sequence page.
+   another, to the next digits of the sequence (1–9). Each wheel is checked
+   as it lands: a right number (6, 7, 8, 9, 1) goes green and the next wheel
+   rolls; a wrong one and it starts again from the top. Get all five and the
+   lock opens and takes you to the random number sequence page.
    Keep the mouse moving for a second, or press ×, and it goes away.
    Add ?fast to the address to test (it appears after 1 second);
    add ?fast&open to see it open.
@@ -40,7 +41,7 @@
     '#lock{position:fixed;right:22px;bottom:14px;width:104px;height:228px;z-index:50;filter:drop-shadow(0 4px 6px rgba(0,0,0,.35));transition:opacity .4s}' +
     '#lock svg{display:block;width:100%;height:100%;overflow:visible}' +
     '#lock .strip{transition:transform .7s cubic-bezier(.3,.1,.25,1)}' +
-    '#lock.opened .frame{stroke:#3f3;filter:drop-shadow(0 0 3px #3f3)}' +
+    '#lock.opened .frame,#lock .frame.ok{stroke:#3f3;filter:drop-shadow(0 0 3px #3f3)}' +
     '#lock .x{opacity:0}#lock.fail .x{opacity:1}#lock.fail{animation:lkshake .45s}' +
     '@keyframes lkshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(2px)}}' +
     '#lockx{position:absolute;top:-4px;right:-6px;width:20px;height:20px;border-radius:50%;border:1px solid #333;background:#eee;font:bold 12px/1 Arial,sans-serif;color:#111;cursor:pointer;padding:0}' +
@@ -95,16 +96,27 @@
 
   function reading() { return cur.join(''); }
 
-  // one try: the five wheels roll in turn, top to bottom, then the lock is tested.
-  // Wrong: it gives a little shake, red crosses cover the numbers, and it tries again.
+  // the wheels roll one at a time, top to bottom, and each is checked as it lands:
+  // right (6, then 7, 8, 9, 1) and that row goes green and the next wheel rolls;
+  // wrong and the lock shakes, red crosses cover the numbers, and it starts again from the top.
   function attempt() {
-    var w = 0;
+    var w = 0, frames = box.querySelectorAll('.frame');
+    for (var f = 0; f < frames.length; f++) frames[f].classList.remove('ok');
     (function step() {
       if (!box || opening) return;
-      if (w < 5) { roll(w++, next()); timer = setTimeout(step, 1100); return; }
-      if (reading() === CODE) { open(); return; }
-      box.classList.add('fail');
-      timer = setTimeout(function () { if (!box) return; box.classList.remove('fail'); timer = setTimeout(attempt, 400); }, 1300);
+      roll(w, next());
+      timer = setTimeout(function () {
+        if (!box || opening) return;
+        if (cur[w] === +CODE[w]) {
+          frames[w].classList.add('ok');
+          w++;
+          if (w === 5) { open(); return; }
+          timer = setTimeout(step, 300);
+        } else {
+          box.classList.add('fail');
+          timer = setTimeout(function () { if (!box) return; box.classList.remove('fail'); timer = setTimeout(attempt, 250); }, 750);
+        }
+      }, 850);
     })();
   }
 
