@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Oliver Hull</title>
-<style>html,body{height:100%;margin:0} .menu a{text-decoration:none} .hl{background:#2f5cff;color:#fff;padding:0 3px}
+<style>html,body{height:100%;margin:0} .menu a{text-decoration:none}
 .seq{position:fixed;width:140px;height:140px;filter:drop-shadow(0 3px 7px rgba(0,0,0,.45))}
 .seq svg{display:block;width:100%;height:100%}
 .seq .face{width:100%;height:100%;cursor:pointer}
@@ -22,7 +22,7 @@
  <table width="100%" border="0" cellpadding="14" cellspacing="0"><tr><td>
  <font size="5"><b><a href="home.html" target="view">Oliver Hull</a></b></font>
  <p><a href="home.html" target="view"><b>Work</b></a> &nbsp; <a href="info.html" target="view">Info</a> &nbsp; <a href="OliverHull_2024_300DPI.pdf" target="_blank">PDF&nbsp;&#8599;</a></p>
- <p><a href="home.html" target="view">All</a> &nbsp; <a href="solo.html" target="view"><span class="hl">Solo</span></a> &nbsp; <a href="collab.html" target="view">Collaborations</a></p>
+ <p><a href="home.html" target="view" onclick="show('')" id="f-">All</a> &nbsp; <a href="solo.html" target="view" onclick="show('solo')" id="f-solo"><u>Solo</u></a> &nbsp; <a href="collab.html" target="view" onclick="show('collab')" id="f-collab">Collaborations</a></p>
  <form name="jump"><select name="w" onchange="if(this.value)window.frames.view.location.href=this.value" style="width:100%">
   <option value="">Go to a work&hellip;</option>
   <optgroup label="Solo"><option value="work/abacus-holding-pattern.html">2025 abacus holding pattern</option><option value="work/admin-mimes-entropy.html">2025 Admin mimes entropy</option><option value="work/confusion-matrix.html">2024 Confusion Matrix</option><option value="work/random-cube.html">2023 Random Cube</option><option value="work/green-river.html">2023 Green River</option><option value="work/mullaloo-and-magnus.html">2022–2024 Mullaloo and Magnus</option><option value="work/those-who-compute.html">2018–2020 Those who compute of the weather can breathe of it freely</option><option value="work/how-is-the-crater.html">2017 How is the Crater, the image?</option><option value="work/surface.html">2016–2018 Surface</option><option value="work/a-meteor.html">2013 A Meteor</option><option value="work/carousel.html">2012 Carousel</option></optgroup>
@@ -30,32 +30,32 @@
   <optgroup label="Other"><option value="work/death-of-star-wars.html">2014 The Death of Star Wars</option></optgroup>
  </select></form>
  <table class="worklist" border="0" cellpadding="2" cellspacing="0">
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2026</font></td><td valign="top"><a href="work/message-depth.html" target="view">Message Depth</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2026</font></td><td valign="top"><a href="work/the-fountain.html" target="view">The Fountain</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2025</font></td><td valign="top"><a href="work/abacus-holding-pattern.html" target="view"><span class="hl">abacus holding pattern</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2025</font></td><td valign="top"><a href="work/admin-mimes-entropy.html" target="view"><span class="hl">Admin mimes entropy</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2024</font></td><td valign="top"><a href="work/confusion-matrix.html" target="view"><span class="hl">Confusion Matrix</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2023</font></td><td valign="top"><a href="work/random-cube.html" target="view"><span class="hl">Random Cube</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2023</font></td><td valign="top"><a href="work/green-river.html" target="view"><span class="hl">Green River</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2023</font></td><td valign="top"><a href="work/the-rock-pool.html" target="view">The Rock Pool</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2022–2024</font></td><td valign="top"><a href="work/mullaloo-and-magnus.html" target="view"><span class="hl">Mullaloo and Magnus</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2020</font></td><td valign="top"><a href="work/oranging-rain-glow.html" target="view">Oranging Rain Glow</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2018–2020</font></td><td valign="top"><a href="work/those-who-compute.html" target="view"><span class="hl">Those who compute of the weather can breathe of it freely</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2018</font></td><td valign="top"><a href="work/orbiting-rainbows.html" target="view">Orbiting Rainbows</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2018</font></td><td valign="top"><a href="work/geology-and-landforms.html" target="view">Geology and Landforms of the Kimberley</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2017</font></td><td valign="top"><a href="work/how-is-the-crater.html" target="view"><span class="hl">How is the Crater, the image?</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016–2018</font></td><td valign="top"><a href="work/surface.html" target="view"><span class="hl">Surface</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/an-event.html" target="view">An Event</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/possibility.html" target="view">Possibility</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/possibility-reader.html" target="view">Possibility reader</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/process.html" target="view">Process</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/sol-do-sol.html" target="view">Sol Do Sol</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/mood.html" target="view">Mood</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/deimos.html" target="view">Deimos</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/zero-point-four-five.html" target="view">0.45</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2014</font></td><td valign="top"><a href="work/death-of-star-wars.html" target="view">The Death of Star Wars</a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2013</font></td><td valign="top"><a href="work/a-meteor.html" target="view"><span class="hl">A Meteor</span></a></td></tr>
-<tr><td valign="top" nowrap><font face="Courier New" size="2">2012</font></td><td valign="top"><a href="work/carousel.html" target="view"><span class="hl">Carousel</span></a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2026</font></td><td valign="top"><a href="work/message-depth.html" target="view">Message Depth</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2026</font></td><td valign="top"><a href="work/the-fountain.html" target="view">The Fountain</a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2025</font></td><td valign="top"><a href="work/abacus-holding-pattern.html" target="view"><u>abacus holding pattern</u></a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2025</font></td><td valign="top"><a href="work/admin-mimes-entropy.html" target="view"><u>Admin mimes entropy</u></a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2024</font></td><td valign="top"><a href="work/confusion-matrix.html" target="view"><u>Confusion Matrix</u></a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2023</font></td><td valign="top"><a href="work/random-cube.html" target="view"><u>Random Cube</u></a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2023</font></td><td valign="top"><a href="work/green-river.html" target="view"><u>Green River</u></a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2023</font></td><td valign="top"><a href="work/the-rock-pool.html" target="view">The Rock Pool</a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2022–2024</font></td><td valign="top"><a href="work/mullaloo-and-magnus.html" target="view"><u>Mullaloo and Magnus</u></a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2020</font></td><td valign="top"><a href="work/oranging-rain-glow.html" target="view">Oranging Rain Glow</a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2018–2020</font></td><td valign="top"><a href="work/those-who-compute.html" target="view"><u>Those who compute of the weather can breathe of it freely</u></a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2018</font></td><td valign="top"><a href="work/orbiting-rainbows.html" target="view">Orbiting Rainbows</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2018</font></td><td valign="top"><a href="work/geology-and-landforms.html" target="view">Geology and Landforms of the Kimberley</a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2017</font></td><td valign="top"><a href="work/how-is-the-crater.html" target="view"><u>How is the Crater, the image?</u></a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2016–2018</font></td><td valign="top"><a href="work/surface.html" target="view"><u>Surface</u></a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/an-event.html" target="view">An Event</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/possibility.html" target="view">Possibility</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/possibility-reader.html" target="view">Possibility reader</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/process.html" target="view">Process</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/sol-do-sol.html" target="view">Sol Do Sol</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/mood.html" target="view">Mood</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/deimos.html" target="view">Deimos</a></td></tr>
+<tr data-c="collab"><td valign="top" nowrap><font face="Courier New" size="2">2016</font></td><td valign="top"><a href="work/zero-point-four-five.html" target="view">0.45</a></td></tr>
+<tr data-c=""><td valign="top" nowrap><font face="Courier New" size="2">2014</font></td><td valign="top"><a href="work/death-of-star-wars.html" target="view">The Death of Star Wars</a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2013</font></td><td valign="top"><a href="work/a-meteor.html" target="view"><u>A Meteor</u></a></td></tr>
+<tr data-c="solo"><td valign="top" nowrap><font face="Courier New" size="2">2012</font></td><td valign="top"><a href="work/carousel.html" target="view"><u>Carousel</u></a></td></tr>
  </table>
  </td></tr></table>
 </td>
@@ -64,10 +64,17 @@
 </table>
 <script src="dial.js"></script>
 <script>
+// Solo / Collaborations / All also filter the list of works in the menu
+function show(c){
+  var rows=document.querySelectorAll('.worklist tr');
+  for(var i=0;i<rows.length;i++) rows[i].style.display=(!c||(' '+rows[i].getAttribute('data-c')+' ').indexOf(' '+c+' ')>=0)?'':'none';
+  ['','solo','collab'].forEach(function(k){document.getElementById('f-'+k).style.fontWeight=(k===c?'bold':'');});
+}
 // old links like oliverhull.com/#random-cube still open the right work
 var h=location.hash.slice(1);
 var pages={info:'info.html',solo:'solo.html',collab:'collab.html',index:'home.html'};
 if(h==='sequence') location.replace('sequence.html');
 if(h) document.getElementById('view').src = pages[h] || ('work/'+h+'.html');
+if(h==='solo'||h==='collab') show(h);
 </script>
 </body></html>
