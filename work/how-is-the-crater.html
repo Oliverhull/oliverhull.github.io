@@ -13,7 +13,7 @@
 // tell the main page how tall this page is, so it grows to fit and there is only one scrollbar
 function rep(){try{var b=document.body,c=getComputedStyle(b);parent.fit&&parent.fit(Math.ceil(b.offsetHeight+parseFloat(c.marginTop)+parseFloat(c.marginBottom)))}catch(x){}}
 addEventListener('DOMContentLoaded',rep);addEventListener('load',rep);addEventListener('resize',rep);document.addEventListener('load',rep,true);
-['mousemove','keydown','scroll','touchstart','click','wheel'].forEach(function(e){addEventListener(e,function(){try{parent.tick&&parent.tick()}catch(x){}},{passive:true})});</script></head>
+['mousemove','keydown','scroll','touchstart','touchmove','click','wheel'].forEach(function(e){addEventListener(e,function(ev){try{parent.tick&&parent.tick(ev)}catch(x){}},{passive:true})});</script></head>
 <body bgcolor="#ebeae5" text="#111111" link="#0000ee" vlink="#551a8b" alink="#ee0000">
 <h1>How is the Crater, the image?</h1>
 <p>2017</p>

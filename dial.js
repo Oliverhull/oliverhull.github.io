@@ -603,15 +603,38 @@
       dials++;
       turn(next());
       var timer = setInterval(function () { turn(next()); }, 900 + Math.random() * 500);   // each keeps its own time
+      box._timer = timer;
       x.onclick = function (e) { e.stopPropagation(); clearInterval(timer); box.remove(); dials--; activity(); };
       face.onclick = function () { location.href = 'sequence.html'; };   // a whole new page, just the numbers
     }
     idle = setTimeout(spawn, IDLE_MS);
   }
-  function activity() { clearTimeout(idle); idle = setTimeout(spawn, IDLE_MS); }
+  // shake the mouse (keep it moving around) for a second and the dials all go away
+  var shakeStart = 0, lastMove = 0, travel = 0, px = null, py = null;
+  function clearAll() {
+    document.querySelectorAll('.seq').forEach(function (b) {
+      clearInterval(b._timer); b.classList.remove('seq'); b.style.transition = 'opacity .4s'; b.style.opacity = 0;
+      setTimeout(function () { b.remove(); }, 450);
+    });
+    dials = 0;
+  }
+  function shake(x, y) {
+    var now = Date.now();
+    if (now - lastMove > 200 || px === null) { shakeStart = now; travel = 0; }   // a pause starts the count again
+    else travel += Math.abs(x - px) + Math.abs(y - py);
+    px = x; py = y; lastMove = now;
+    if (dials > 0 && now - shakeStart >= 1000 && travel > 600) { clearAll(); shakeStart = now; travel = 0; }
+  }
+  function activity(e) {
+    if (e && (e.type === 'mousemove' || e.type === 'touchmove')) {
+      var t = e.touches ? e.touches[0] : e;
+      if (t && t.screenX !== undefined) shake(t.screenX, t.screenY);
+    }
+    clearTimeout(idle); idle = setTimeout(spawn, IDLE_MS);
+  }
 
   window.DIALS = { skins: SKINS, shape: SHAPE, sizes: SIZES };
   window.tick = activity;   // the pages inside the frame call this when you move, scroll or type
-  ['mousemove', 'keydown', 'scroll', 'touchstart', 'click', 'wheel'].forEach(function (e) { window.addEventListener(e, activity, { passive: true }); });
+  ['mousemove', 'keydown', 'scroll', 'touchstart', 'touchmove', 'click', 'wheel'].forEach(function (e) { window.addEventListener(e, activity, { passive: true }); });
   activity();
 })();
