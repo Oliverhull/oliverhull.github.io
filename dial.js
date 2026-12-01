@@ -5,7 +5,7 @@
    Digits are 1–9.
    ───────────────────────────────────────────────────────────── */
 (function () {
-  var IDLE_MS = 30000;
+  var IDLE_MS = /[?&]fast/.test(location.search) ? 1000 : 30000;   // add ?fast to the address to test at 1 second
 
   /* ---------- the sequence ---------- */
   var PATTERNS = ["5678", "6789", "135", "215", "672"], PATTERN_CHANCE = 70, MUTATION_CHANCE = 35;
