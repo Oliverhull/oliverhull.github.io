@@ -9,7 +9,11 @@
  table.grid img{width:100%;aspect-ratio:4/3;object-fit:cover}
  h1{font-size:26px}
 }</style>
-<script>['mousemove','keydown','scroll','touchstart','click','wheel'].forEach(function(e){addEventListener(e,function(){try{parent.tick&&parent.tick()}catch(x){}},{passive:true})});</script></head>
+<script>
+// tell the main page how tall this page is, so it grows to fit and there is only one scrollbar
+function rep(){try{var b=document.body,c=getComputedStyle(b);parent.fit&&parent.fit(Math.ceil(b.offsetHeight+parseFloat(c.marginTop)+parseFloat(c.marginBottom)))}catch(x){}}
+addEventListener('DOMContentLoaded',rep);addEventListener('load',rep);addEventListener('resize',rep);document.addEventListener('load',rep,true);
+['mousemove','keydown','scroll','touchstart','click','wheel'].forEach(function(e){addEventListener(e,function(){try{parent.tick&&parent.tick()}catch(x){}},{passive:true})});</script></head>
 <body bgcolor="#ebeae5" text="#111111" link="#0000ee" vlink="#551a8b" alink="#ee0000">
 <font face="Courier New" size="2">2016–2018</font>
 <h1>Surface</h1>
