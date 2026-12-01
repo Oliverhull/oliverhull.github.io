@@ -6,6 +6,7 @@
    ───────────────────────────────────────────────────────────── */
 (function () {
   var IDLE_MS = /[?&]fast/.test(location.search) ? 1000 : 60000;   // add ?fast to the address to test at 1 second
+  var GAP_MS = /[?&]fast/.test(location.search) ? 1000 : 90000;    // time between one dial and the next
 
   /* ---------- the sequence ---------- */
   var PATTERNS = ["5678", "6789", "135", "215", "672"], PATTERN_CHANCE = 70, MUTATION_CHANCE = 35;
@@ -607,7 +608,7 @@
       x.onclick = function (e) { e.stopPropagation(); clearInterval(timer); box.remove(); dials--; activity(); };
       face.onclick = function () { location.href = 'sequence.html'; };   // a whole new page, just the numbers
     }
-    idle = setTimeout(spawn, IDLE_MS);
+    idle = setTimeout(spawn, GAP_MS);
   }
   // keep the mouse moving for a second and the dials all go away
   var shakeStart = 0, lastMove = 0, travel = 0, px = null, py = null;
