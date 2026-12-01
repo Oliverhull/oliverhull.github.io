@@ -609,7 +609,7 @@
     }
     idle = setTimeout(spawn, IDLE_MS);
   }
-  // shake the mouse (keep it moving around) for a second and the dials all go away
+  // keep the mouse moving for a second and the dials all go away
   var shakeStart = 0, lastMove = 0, travel = 0, px = null, py = null;
   function clearAll() {
     document.querySelectorAll('.seq').forEach(function (b) {
@@ -620,10 +620,10 @@
   }
   function shake(x, y) {
     var now = Date.now();
-    if (now - lastMove > 200 || px === null) { shakeStart = now; travel = 0; }   // a pause starts the count again
+    if (now - lastMove > 350 || px === null) { shakeStart = now; travel = 0; }   // a pause starts the count again
     else travel += Math.abs(x - px) + Math.abs(y - py);
     px = x; py = y; lastMove = now;
-    if (dials > 0 && now - shakeStart >= 1000 && travel > 600) { clearAll(); shakeStart = now; travel = 0; }
+    if (dials > 0 && now - shakeStart >= 1000) { clearAll(); shakeStart = now; travel = 0; }
   }
   function activity(e) {
     if (e && (e.type === 'mousemove' || e.type === 'touchmove')) {
