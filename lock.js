@@ -41,6 +41,8 @@
     '#lock svg{display:block;width:100%;height:100%;overflow:visible}' +
     '#lock .strip{transition:transform .7s cubic-bezier(.3,.1,.25,1)}' +
     '#lock .shackle{transform-origin:22px 64px;transition:transform .45s cubic-bezier(.3,1.6,.5,1)}' + '#lock.opened .frame{stroke:#3f3;filter:drop-shadow(0 0 2px #3f3)}' +
+    '#lock .x{opacity:0}#lock.fail .x{opacity:1}#lock.fail{animation:lkshake .45s}' +
+    '@keyframes lkshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(2px)}}' +
     '#lockx{position:absolute;top:-4px;right:-6px;width:20px;height:20px;border-radius:50%;border:1px solid #333;background:#eee;font:bold 12px/1 Arial,sans-serif;color:#111;cursor:pointer;padding:0}' +
     '@media (max-width:700px){#lock{width:84px;height:166px;right:12px;bottom:10px}}';
   document.head.appendChild(st);
@@ -68,7 +70,8 @@
       s += '<g clip-path="url(#lkc' + w + ')"><rect x="52" y="' + y + '" width="38" height="13" fill="#e9ebee"/>' +
         '<g class="strip" data-w="' + w + '">' + strip + '</g>' +
         '<rect x="52" y="' + y + '" width="38" height="13" fill="url(#lkSide)"/><rect x="52" y="' + y + '" width="38" height="13" fill="url(#lkWheel)"/></g>' +
-        '<rect class="frame" x="64.5" y="' + (y - .5) + '" width="13" height="14" fill="none" stroke="#c9a227" stroke-width=".7"/>';
+        '<rect class="frame" x="64.5" y="' + (y - .5) + '" width="13" height="14" fill="none" stroke="#c9a227" stroke-width=".7"/>' +
+        '<g class="x" stroke="#e3131b" stroke-width="1.6" stroke-linecap="round"><line x1="65.5" y1="' + (y + .5) + '" x2="76.5" y2="' + (y + 12.5) + '"/><line x1="76.5" y1="' + (y + .5) + '" x2="65.5" y2="' + (y + 12.5) + '"/></g>';
     }
     return s + '</svg>';
   }
@@ -93,8 +96,21 @@
 
   function reading() { return cur.join(''); }
 
+  // one try: the five wheels roll in turn, top to bottom, then the lock is tested.
+  // Wrong: it gives a little shake, red crosses cover the numbers, and it tries again.
+  function attempt() {
+    var w = 0;
+    (function step() {
+      if (!box || opening) return;
+      if (w < 5) { roll(w++, next()); timer = setTimeout(step, 1100); return; }
+      if (reading() === CODE) { open(); return; }
+      box.classList.add('fail');
+      timer = setTimeout(function () { if (!box) return; box.classList.remove('fail'); timer = setTimeout(attempt, 400); }, 1300);
+    })();
+  }
+
   function open() {
-    opening = true; clearInterval(timer);
+    opening = true; clearTimeout(timer);
     var sh = box.querySelector('.shackle');
     box.classList.add('opened');                                    // the wheels light up
     sh.style.transition = 'none'; sh.style.transform = 'translateY(-14px)';   // and it is simply open, no animation
@@ -108,19 +124,14 @@
     box.innerHTML = svg() + '<button type="button" id="lockx" aria-label="Close">&times;</button>';
     document.body.appendChild(box);
     for (var w = 0; w < 5; w++) { cur[w] = 1 + Math.floor(Math.random() * 9); pos[w] = 9 + cur[w] - 1; place(w, pos[w], false); }
-    wheel = 0; opening = false;
+    opening = false;
     box.querySelector('#lockx').onclick = function (e) { e.stopPropagation(); hide(); };
-    timer = setInterval(function () {
-      if (opening) return;
-      roll(wheel, next());
-      wheel = (wheel + 1) % 5;
-      setTimeout(function () { if (box && !opening && reading() === CODE) open(); }, 800);
-    }, 1100);
+    attempt();
   }
 
   function hide() {
     if (!box || opening) return;
-    var b = box; box = null; clearInterval(timer);
+    var b = box; box = null; clearTimeout(timer);
     b.style.opacity = 0; setTimeout(function () { b.remove(); }, 450);
   }
 
