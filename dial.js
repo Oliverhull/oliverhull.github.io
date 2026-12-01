@@ -576,12 +576,13 @@
   /* ---------- after 30 seconds of stillness a dial appears, then another every 30 seconds ---------- */
   // 30s = 1 dial, 60s = 2, 90s = 3 ... each a random skin, size and place. Moving resets the clock;
   // the dials already out stay until you close them.
-  var MAX = 60, idle = null, lastSkin = null, names = Object.keys(SKINS), dials = 0;
+  var deck = [], idle = null, lastSkin = null, names = Object.keys(SKINS), dials = 0;
 
   function spawn() {
-    if (dials < MAX) {
-      var pick; do { pick = names[Math.floor(Math.random() * names.length)]; } while (pick === lastSkin && names.length > 1);
-      lastSkin = pick;
+    if (dials < names.length) {
+      // deal from a shuffled deck so every dial turns up once before any repeats
+      if (!deck.length) { deck = names.slice(); for (var i = deck.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), x0 = deck[i]; deck[i] = deck[j]; deck[j] = x0; } }
+      var pick = deck.pop();
       var box = document.createElement('div'), face = document.createElement('div'), x = document.createElement('button');
       box.className = 'seq'; box.setAttribute('data-skin', pick); box.setAttribute('aria-label', "Oliver's random number sequence");
       face.className = 'face'; x.className = 'seqx'; x.type = 'button'; x.innerHTML = '&times;'; x.setAttribute('aria-label', 'Close');
