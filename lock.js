@@ -42,7 +42,7 @@
     '#lock svg{display:block;width:100%;height:100%;overflow:visible}' +
     '#lock .strip{transition:transform .7s cubic-bezier(.3,.1,.25,1)}' +
     '#lock.opened .frame,#lock .frame.ok{stroke:#3f3;filter:drop-shadow(0 0 3px #3f3)}' +
-    '#lock .x{opacity:0}#lock.fail .x{opacity:1}#lock.fail{animation:lkshake .45s}' +
+    '#lock .x{opacity:0}#lock .x.bad{opacity:1}#lock.fail{animation:lkshake .45s}' +
     '@keyframes lkshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(2px)}}' +
     '#lockx{position:absolute;top:-4px;right:-6px;width:20px;height:20px;border-radius:50%;border:1px solid #333;background:#eee;font:bold 12px/1 Arial,sans-serif;color:#111;cursor:pointer;padding:0}' +
     '@media (max-width:700px){#lock{width:84px;height:184px;right:12px;bottom:10px}}';
@@ -98,7 +98,7 @@
 
   // the wheels roll one at a time, top to bottom, and each is checked as it lands:
   // right (6, then 7, 8, 9, 1) and that row goes green and the next wheel rolls;
-  // wrong and the lock shakes, red crosses cover the numbers, and it starts again from the top.
+  // wrong and the lock shakes, that wheel is crossed out in red, and it starts again from the top.
   function attempt() {
     var w = 0, frames = box.querySelectorAll('.frame');
     for (var f = 0; f < frames.length; f++) frames[f].classList.remove('ok');
@@ -113,8 +113,9 @@
           if (w === 5) { open(); return; }
           timer = setTimeout(step, 300);
         } else {
-          box.classList.add('fail');
-          timer = setTimeout(function () { if (!box) return; box.classList.remove('fail'); timer = setTimeout(attempt, 250); }, 750);
+          var cross = box.querySelectorAll('.x')[w];
+          cross.classList.add('bad'); box.classList.add('fail');          // shake, and cross out only the wheel that was wrong
+          timer = setTimeout(function () { if (!box) return; cross.classList.remove('bad'); box.classList.remove('fail'); timer = setTimeout(attempt, 250); }, 750);
         }
       }, 850);
     })();
