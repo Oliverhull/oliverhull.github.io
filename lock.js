@@ -97,9 +97,8 @@
     opening = true; clearInterval(timer);
     var sh = box.querySelector('.shackle');
     box.classList.add('opened');                                    // the wheels light up
-    sh.style.transform = 'translateY(-14px)';                       // click: the shackle pops up
-    setTimeout(function () { sh.style.transition = 'transform .8s cubic-bezier(.2,.8,.3,1)'; sh.style.transform = 'translateY(-14px) scaleX(-1)'; }, 600);   // and swings round on its left leg, out over the page
-    setTimeout(function () { location.href = 'sequence.html'; }, 2400);
+    sh.style.transition = 'none'; sh.style.transform = 'translateY(-14px)';   // and it is simply open, no animation
+    setTimeout(function () { location.href = 'sequence.html'; }, 1800);
   }
 
   function show() {
