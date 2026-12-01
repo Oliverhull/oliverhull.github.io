@@ -70,8 +70,8 @@
       s += '<g clip-path="url(#lkc' + w + ')"><g class="strip">' + strip + '</g>' +
         '<rect x="' + WIN_X + '" y="' + y + '" width="' + WIN_W + '" height="' + WIN_H + '" fill="url(#lkSide)"/>' +
         '<rect x="' + WIN_X + '" y="' + y + '" width="' + WIN_W + '" height="' + WIN_H + '" fill="url(#lkShade)"/></g>' +
-        '<rect class="frame" x="' + (WIN_X - 1) + '" y="' + (y - 1) + '" width="' + (WIN_W + 2) + '" height="' + (WIN_H + 2) + '" fill="none" stroke="none" stroke-width="2"/>' +
-        '<g class="x" stroke="#e3131b" stroke-width="3" stroke-linecap="round"><line x1="' + (WIN_X + 2) + '" y1="' + (y + 1) + '" x2="' + (WIN_X + WIN_W - 2) + '" y2="' + (y + WIN_H - 1) + '"/><line x1="' + (WIN_X + WIN_W - 2) + '" y1="' + (y + 1) + '" x2="' + (WIN_X + 2) + '" y2="' + (y + WIN_H - 1) + '"/></g>';
+        '<rect class="frame" x="' + (WIN_X + 1) + '" y="' + (y - 1) + '" width="' + (STEP - 2) + '" height="' + (WIN_H + 2) + '" fill="none" stroke="none" stroke-width="2"/>' +   // just the left number, the one that counts
+        '<g class="x" stroke="#e3131b" stroke-width="3" stroke-linecap="round"><line x1="' + (WIN_X + 3) + '" y1="' + (y + 1) + '" x2="' + (WIN_X + STEP - 3) + '" y2="' + (y + WIN_H - 1) + '"/><line x1="' + (WIN_X + STEP - 3) + '" y1="' + (y + 1) + '" x2="' + (WIN_X + 3) + '" y2="' + (y + WIN_H - 1) + '"/></g>';
     }
     return s + '</svg>';
   }
