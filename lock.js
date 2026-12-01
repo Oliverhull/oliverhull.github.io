@@ -55,7 +55,7 @@
     for (var i = 0; i < 5; i++) s += '<clipPath id="lkc' + i + '"><rect x="52" y="' + (76 + i * 17) + '" width="38" height="13" rx="2"/></clipPath>';
     s += '</defs>';
     // shackle (slides up when it opens)
-    s += '<g class="shackle"><path d="M22 64 L22 30 A28 28 0 0 1 78 30 L78 64" fill="none" stroke="url(#lkChrome)" stroke-width="11"/></g>';
+    s += '<g class="shackle"><path d="M22 110 L22 30 A28 28 0 0 1 78 30 L78 66" fill="none" stroke="url(#lkChrome)" stroke-width="11"/></g>';
     // body
     s += '<path d="M8 58 L92 58 Q96 58 96 62 L96 166 Q96 170 92 170 L8 170 Q4 170 4 166 L4 62 Q4 58 8 58 Z" fill="url(#lkBody)"/>' +
       '<path d="M4 92 L26 80 L26 150 L4 142 Z" fill="#000" opacity=".35"/>' +
@@ -97,8 +97,8 @@
     opening = true; clearInterval(timer);
     var sh = box.querySelector('.shackle');
     box.classList.add('opened');                                    // the wheels light up
-    sh.style.transform = 'translateY(-18px)';                       // click: the shackle pops up
-    setTimeout(function () { sh.style.transition = 'transform .8s cubic-bezier(.2,.8,.3,1)'; sh.style.transform = 'translateY(-18px) scaleX(-1)'; }, 600);   // and swings round on its left leg, out over the page
+    sh.style.transform = 'translateY(-14px)';                       // click: the shackle pops up
+    setTimeout(function () { sh.style.transition = 'transform .8s cubic-bezier(.2,.8,.3,1)'; sh.style.transform = 'translateY(-14px) scaleX(-1)'; }, 600);   // and swings round on its left leg, out over the page
     setTimeout(function () { location.href = 'sequence.html'; }, 2400);
   }
 
