@@ -5,7 +5,7 @@
    Digits are 1–9.
    ───────────────────────────────────────────────────────────── */
 (function () {
-  var IDLE_MS = /[?&]fast/.test(location.search) ? 1000 : 30000;   // add ?fast to the address to test at 1 second
+  var IDLE_MS = /[?&]fast/.test(location.search) ? 1000 : 60000;   // add ?fast to the address to test at 1 second
 
   /* ---------- the sequence ---------- */
   var PATTERNS = ["5678", "6789", "135", "215", "672"], PATTERN_CHANCE = 70, MUTATION_CHANCE = 35;
@@ -573,8 +573,8 @@
     return function (d) { css(g, 'rotate(' + A(d) + 'deg)'); };
   };
 
-  /* ---------- after 30 seconds of stillness a dial appears, then another every 30 seconds ---------- */
-  // 30s = 1 dial, 60s = 2, 90s = 3 ... each a random skin, size and place. Moving resets the clock;
+  /* ---------- after a minute of stillness a dial appears, then another every minute ---------- */
+  // 1 min = 1 dial, 2 min = 2, 3 min = 3 ... each a random skin, size and place. Moving resets the clock;
   // the dials already out stay until you close them.
   var deck = [], idle = null, lastSkin = null, names = Object.keys(SKINS), dials = 0;
 
