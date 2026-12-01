@@ -37,17 +37,17 @@
   /* ---------- styles ---------- */
   var st = document.createElement('style');
   st.textContent =
-    '#lock{position:fixed;right:22px;bottom:14px;width:104px;height:178px;z-index:50;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45));transition:opacity .4s}' +
-    '#lock svg{display:block;width:100%;height:100%}' +
+    '#lock{position:fixed;right:22px;bottom:14px;width:104px;height:206px;z-index:50;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45));transition:opacity .4s}' +
+    '#lock svg{display:block;width:100%;height:100%;overflow:visible}' +
     '#lock .strip{transition:transform .7s cubic-bezier(.3,.1,.25,1)}' +
-    '#lock .shackle{transition:transform .5s cubic-bezier(.3,1.6,.5,1)}' +
+    '#lock .shackle{transform-origin:22px 64px;transition:transform .45s cubic-bezier(.3,1.6,.5,1)}' + '#lock.opened .frame{stroke:#3f3;filter:drop-shadow(0 0 2px #3f3)}' +
     '#lockx{position:absolute;top:-4px;right:-6px;width:20px;height:20px;border-radius:50%;border:1px solid #333;background:#eee;font:bold 12px/1 Arial,sans-serif;color:#111;cursor:pointer;padding:0}' +
-    '@media (max-width:700px){#lock{width:84px;height:144px;right:12px;bottom:10px}}';
+    '@media (max-width:700px){#lock{width:84px;height:166px;right:12px;bottom:10px}}';
   document.head.appendChild(st);
 
   /* ---------- drawing ---------- */
   function svg() {
-    var s = '<svg viewBox="0 0 100 172"><defs>' +
+    var s = '<svg viewBox="0 -26 100 198"><defs>' +
       '<linearGradient id="lkChrome" x1="0" x2="1"><stop offset="0" stop-color="#8a8f94"/><stop offset=".35" stop-color="#ffffff"/><stop offset=".6" stop-color="#b9bec3"/><stop offset="1" stop-color="#5d6267"/></linearGradient>' +
       '<linearGradient id="lkBody" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#3a3a3a"/><stop offset=".5" stop-color="#151515"/><stop offset="1" stop-color="#050505"/></linearGradient>' +
       '<linearGradient id="lkWheel" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset=".7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></linearGradient>' +
@@ -68,7 +68,7 @@
       s += '<g clip-path="url(#lkc' + w + ')"><rect x="52" y="' + y + '" width="38" height="13" fill="#e9ebee"/>' +
         '<g class="strip" data-w="' + w + '">' + strip + '</g>' +
         '<rect x="52" y="' + y + '" width="38" height="13" fill="url(#lkSide)"/><rect x="52" y="' + y + '" width="38" height="13" fill="url(#lkWheel)"/></g>' +
-        '<rect x="64.5" y="' + (y - .5) + '" width="13" height="14" fill="none" stroke="#c9a227" stroke-width=".7"/>';
+        '<rect class="frame" x="64.5" y="' + (y - .5) + '" width="13" height="14" fill="none" stroke="#c9a227" stroke-width=".7"/>';
     }
     return s + '</svg>';
   }
@@ -95,8 +95,11 @@
 
   function open() {
     opening = true; clearInterval(timer);
-    box.querySelector('.shackle').style.transform = 'translateY(-14px)';
-    setTimeout(function () { location.href = 'sequence.html'; }, 1600);
+    var sh = box.querySelector('.shackle');
+    box.classList.add('opened');                                    // the wheels light up
+    sh.style.transform = 'translateY(-18px)';                       // click: the shackle pops up
+    setTimeout(function () { sh.style.transition = 'transform .8s cubic-bezier(.2,.8,.3,1)'; sh.style.transform = 'translateY(-18px) scaleX(-1)'; }, 600);   // and swings round on its left leg, out over the page
+    setTimeout(function () { location.href = 'sequence.html'; }, 2400);
   }
 
   function show() {
