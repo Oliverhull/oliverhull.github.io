@@ -13,9 +13,11 @@
 <div id="intro" data-step>
   <p>For five minutes, you'll hear a click once every second. Each time you hear it, <b>say one number from 1 to 9 out loud</b>, as randomly as you can.</p>
   <p>Find a quiet spot. Headphones are fine but not required.</p>
-  <p>Your recording is sent privately to the artist and used only for this project. It is stored under your participant code, not your name.</p>
-  <p><label>Participant code<br><input id="code" autocomplete="off"></label></p>
-  <p><label>Session number<br><input id="session" type="number" min="1" value="1" style="width:5em"></label></p>
+  <p>Your recording is sent privately to the artist and used only for this project. It is stored under a code, not your name.</p>
+  <div hidden>
+    <input id="code" autocomplete="off">
+    <input id="session" type="number" min="1" value="1">
+  </div>
   <p><label><input type="checkbox" id="consent"> I agree to my voice being recorded and stored for this project.</label></p>
   <p><button id="toPractice">Next: 10-second practice</button></p>
   <p id="introMsg"></p>
@@ -85,7 +87,13 @@ function fmt(s) {
 
 // Prefill from link, e.g. yoursite.netlify.app/?code=P001&session=2
 const params = new URLSearchParams(location.search);
-if (params.get('code')) $('code').value = params.get('code');
+// Code comes from the link (?code=EDGAR). Without one, make a random code so nobody has to type anything.
+function randomCode() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const a = new Uint32Array(6); crypto.getRandomValues(a);
+  return 'R' + Array.from(a, n => chars[n % chars.length]).join('');
+}
+$('code').value = (params.get('code') || '').trim() || randomCode();
 if (params.get('session')) $('session').value = params.get('session');
 
 function ensureAudioCtx() {
@@ -202,7 +210,6 @@ async function upload() {
 
 // ----- Buttons -----
 $('toPractice').onclick = () => {
-  if (!$('code').value.trim()) { $('introMsg').textContent = 'Please enter your participant code.'; return; }
   if (!$('consent').checked) { $('introMsg').textContent = 'Please tick the consent box to continue.'; return; }
   show('practice');
 };
