@@ -3,108 +3,214 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cognitive Fingerprint — Voice Test</title>
+<meta name="robots" content="noindex">
+<title>Random Number Generation Task · Oliver Hull</title>
+<style>
+  :root { --ink:#1b1b1b; --muted:#6b6b6b; --line:#e3e3e3; --bg:#fafaf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:17px/1.6 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:48px 22px 64px; }
+  header { border-bottom:1px solid var(--line); padding-bottom:18px; margin-bottom:28px; }
+  .eyebrow { font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin:0 0 6px; }
+  h1 { font-size:24px; font-weight:600; margin:0; letter-spacing:-.01em; }
+  h2 { font-size:19px; font-weight:600; margin:0 0 12px; }
+  p, li { margin:0 0 14px; }
+  ol, ul { padding-left:22px; margin:0 0 18px; }
+  .muted { color:var(--muted); font-size:15px; }
+  .box { border:1px solid var(--line); background:#fff; padding:16px 18px; margin:0 0 20px; }
+  .box p:last-child, .box ul:last-child { margin-bottom:0; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:0; }
+  dt { color:var(--muted); } dd { margin:0; }
+  label.check { display:flex; gap:10px; align-items:flex-start; margin:0 0 20px; cursor:pointer; }
+  label.check input { margin-top:5px; }
+  button { font:inherit; font-size:16px; padding:12px 22px; border:1px solid var(--ink); background:var(--ink);
+           color:#fff; cursor:pointer; border-radius:2px; }
+  button.secondary { background:transparent; color:var(--ink); }
+  button:disabled { opacity:.4; cursor:default; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:8px; }
+  .timer { font-size:56px; font-weight:300; font-variant-numeric:tabular-nums; text-align:center; margin:28px 0 8px; letter-spacing:-.02em; }
+  .center { text-align:center; }
+  .pulse { width:14px; height:14px; border-radius:50%; background:#c0392b; display:inline-block; vertical-align:middle; margin-right:8px; }
+  .steps { display:flex; gap:6px; margin:0 0 26px; }
+  .steps span { flex:1; height:3px; background:var(--line); }
+  .steps span.on { background:var(--ink); }
+  .msg { color:#a33; font-size:15px; min-height:1em; }
+  footer { border-top:1px solid var(--line); margin-top:40px; padding-top:14px; font-size:13px; color:var(--muted); }
+  a { color:inherit; }
+</style>
 </head>
-<body style="max-width:600px;margin:40px auto;padding:0 16px;text-align:center;font-family:sans-serif;line-height:1.5">
+<body>
+<main>
 
-<h1>Cognitive Fingerprint</h1>
+<header>
+  <p class="eyebrow">Oliver Hull</p>
+  <h1>Random Number Generation Task</h1>
+</header>
 
-<!-- STEP 1: Intro and consent -->
-<div id="intro" data-step>
-  <p>For five minutes, you'll hear a click once every second. Each time you hear it, <b>say one number from 1 to 9 out loud</b>, as randomly as you can.</p>
-  <p>Find a quiet spot. Headphones are fine but not required.</p>
-  <p>Your recording is sent privately to the artist and used only for this project. It is stored under a code, not your name.</p>
-  <div hidden>
-    <input id="code" autocomplete="off">
-    <input id="session" type="number" min="1" value="1">
+<div class="steps" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+
+<input id="code" type="hidden">
+
+<!-- 1. Overview and consent -->
+<section id="intro" data-step data-progress="1">
+  <p>Thank you for taking part. In this task you say a sequence of numbers out loud, one each second, trying to make the sequence as random as possible.</p>
+  <div class="box">
+    <dl>
+      <dt>Task</dt><dd>Two sequences of 300 numbers, from 1 to 9, spoken aloud</dd>
+      <dt>Pace</dt><dd>One number per second, guided by a click</dd>
+      <dt>Duration</dt><dd>5 minutes each, with a 40-minute break between them</dd>
+      <dt>You need</dt><dd>A quiet room and a device with a microphone</dd>
+    </dl>
   </div>
-  <p><label><input type="checkbox" id="consent"> I agree to my voice being recorded and stored for this project.</label></p>
-  <p><button id="toPractice">Next: 10-second practice</button></p>
-  <p id="introMsg"></p>
-</div>
+  <p>During the break you're free to do something else, but please keep this page open.</p>
+  <p class="muted">Your recordings are sent privately to the artist and used only for this artwork. Only the sequence of numbers will be used in the work, not your voice. Files are stored under a participant code.</p>
+  <label class="check"><input type="checkbox" id="consent"> <span>I agree to my voice being recorded and stored for this project.</span></label>
+  <div class="actions"><button id="toInstructions">Continue</button></div>
+  <p class="msg" id="introMsg"></p>
+</section>
 
-<!-- STEP 2: Practice -->
-<div id="practice" data-step hidden>
-  <p>Let's practise for 10 seconds: say a number from 1 to 9 with each click. Your browser will ask to use your microphone, so please allow it.</p>
-  <p>This practice is <b>not</b> recorded or sent.</p>
-  <p><button id="startPractice">Start practice</button></p>
-  <p id="practiceTimer" style="font-size:2em"></p>
-  <p id="practiceMsg"></p>
-</div>
+<!-- 2. Instructions -->
+<section id="instructions" data-step data-progress="2" hidden>
+  <h2>Instructions</h2>
+  <p>You will hear a click once every second. With each click, <b>say one number from 1 to 9 out loud</b>.</p>
+  <p>Try to make the sequence random, as if you were rolling a fair die with nine sides, or drawing a numbered slip from a hat and putting it back each time.</p>
+  <div class="box">
+    <p>A random sequence has three qualities:</p>
+    <ul>
+      <li><b>Equal use.</b> Every number from 1 to 9 comes up about equally often.</li>
+      <li><b>Independence.</b> Each number is chosen without regard to the ones before it.</li>
+      <li><b>No patterns.</b> The sequence can't be predicted, so avoid counting up or down, alternating, or using familiar numbers like dates.</li>
+    </ul>
+  </div>
+  <p>Keep in time with the click and try not to pause. If you lose your place, simply carry on with the next click.</p>
+  <div class="actions"><button id="toPractice">Continue to practice</button></div>
+</section>
 
-<!-- STEP 3: Ready -->
-<div id="ready" data-step hidden>
-  <p>Great. Next is the real test: five minutes, one number from 1 to 9 per click.</p>
-  <p>Once it starts, keep going until the timer reaches zero. Your recording will send automatically when it finishes.</p>
-  <p><button id="startTest">Start 5-minute recording</button></p>
-  <p><button id="redoPractice">Practise again</button></p>
-</div>
+<!-- 3. Practice -->
+<section id="practice" data-step data-progress="2" hidden>
+  <h2>Practice</h2>
+  <p>A 20-second practice so you can get used to the pace. Your browser will ask to use your microphone. Please allow it.</p>
+  <p class="muted">The practice is not recorded.</p>
+  <p class="timer" id="practiceTimer"></p>
+  <div class="actions"><button id="startPractice">Start practice</button></div>
+  <p class="msg" id="practiceMsg"></p>
+</section>
 
-<!-- STEP 4: Recording -->
-<div id="recording" data-step hidden>
-  <p>Recording: say a number from 1 to 9 with each click.</p>
-  <p id="testTimer" style="font-size:3em"></p>
-</div>
+<!-- 4. Ready for a sequence -->
+<section id="ready" data-step hidden>
+  <h2 id="readyTitle">Sequence 1 of 2</h2>
+  <p>300 numbers, one with each click, for 5 minutes. Once it begins, please continue until the timer reaches zero. The recording is sent automatically when it ends.</p>
+  <p class="muted">Remember: every number equally often, each one independent of the last, and no patterns.</p>
+  <div class="actions">
+    <button id="startTest">Begin recording</button>
+    <button class="secondary" id="redoPractice">Practise again</button>
+  </div>
+  <p class="msg" id="readyMsg"></p>
+</section>
 
-<!-- STEP 5: Uploading -->
-<div id="uploading" data-step hidden>
-  <p>Sending your recording… please keep this page open.</p>
-</div>
+<!-- 5. Recording -->
+<section id="recording" data-step hidden>
+  <p class="center"><span class="pulse"></span><span id="recTitle">Recording sequence 1 of 2</span></p>
+  <p class="timer" id="testTimer"></p>
+  <p class="center muted">Say one number from 1 to 9 with each click.</p>
+</section>
 
-<!-- STEP 6: Done -->
-<div id="done" data-step hidden>
-  <h2>Thank you!</h2>
-  <p>Your recording has been received. You can close this page.</p>
-</div>
+<!-- 6. Uploading -->
+<section id="uploading" data-step hidden>
+  <p class="center">Sending your recording. Please keep this page open.</p>
+</section>
 
-<!-- STEP 7: Upload failed -->
-<div id="failed" data-step hidden>
-  <p>Sorry — your recording couldn't be sent. Please check your internet connection and try again.</p>
-  <p><button id="retry">Try sending again</button></p>
-  <p>If it still won't send, download it and email it to the artist:</p>
-  <p><button id="download">Download recording</button></p>
-  <p id="failMsg" style="color:#888;font-size:0.85em"></p>
-</div>
+<!-- 7. Break -->
+<section id="break" data-step data-progress="4" hidden>
+  <h2>Thank you. Sequence 1 has been received.</h2>
+  <p>Please take a 40-minute break before the second sequence. You can step away from your device, but keep this page open.</p>
+  <p class="timer" id="breakTimer"></p>
+  <p class="center muted" id="breakNote">The second sequence will open here when the break is over.</p>
+  <div class="actions" style="justify-content:center"><button id="toSecond" hidden>Continue to sequence 2</button></div>
+</section>
+
+<!-- 8. Done -->
+<section id="done" data-step data-progress="5" hidden>
+  <h2>Thank you.</h2>
+  <p>Both sequences have been received. You can now close this page.</p>
+  <p class="muted">If you have any questions, please get in touch with Oliver directly.</p>
+</section>
+
+<!-- 9. Upload failed -->
+<section id="failed" data-step hidden>
+  <h2>The recording couldn't be sent</h2>
+  <p>Please check your internet connection and try again.</p>
+  <div class="actions">
+    <button id="retry">Try again</button>
+    <button class="secondary" id="download">Download recording</button>
+  </div>
+  <p class="muted" style="margin-top:16px">If it still won't send, download the recording and send it to Oliver directly.</p>
+  <p class="muted" id="failMsg"></p>
+</section>
+
+<footer>
+  Procedure based on Schulz, M.-A., Baier, S., Timmermann, B., Bzdok, D. &amp; Witt, K. (2021).
+  <a href="https://doi.org/10.1038/s41598-021-98315-y" target="_blank" rel="noopener">A cognitive fingerprint in human random number generation</a>.
+  <i>Scientific Reports</i> 11, 20217.
+</footer>
+
+</main>
 
 <script>
 // ===== SETTINGS =====
-// Paste your Google Apps Script web app URL here (ends in /exec)
 const UPLOAD_URL = 'https://script.google.com/macros/s/AKfycbydD3onnPERacLtfbUo498PImPxERgXQ0MM7raW0mcE4rHyODDGIfco9xfOqqy8-vAP/exec';
-const TEST_SECONDS = 300;
-const PRACTICE_SECONDS = 10;
+const DIGITS = 300;            // numbers per sequence, at 1 Hz (study: 300)
+const PRACTICE_SECONDS = 20;
+const BREAK_MINUTES = 40;      // pause between sequences (study: 40 min)
 // ====================
 
 const $ = id => document.getElementById(id);
-let stream = null, audioCtx = null, recordingBlob = null, busy = false;
+let stream = null, audioCtx = null, recordingBlob = null, busy = false, wakeLock = null;
+let seq = 1;
 
 function show(id) {
   document.querySelectorAll('[data-step]').forEach(el => { el.hidden = el.id !== id; });
+  let p = $(id).dataset.progress;
+  if (!p) p = seq === 1 ? 3 : 5;
+  document.querySelectorAll('.steps span').forEach((s, i) => s.classList.toggle('on', i < +p));
+  window.scrollTo(0, 0);
 }
+const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
-function fmt(s) {
-  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-}
-
-// Prefill from link, e.g. yoursite.netlify.app/?code=P001&session=2
+// Participant code from the personal link (?code=P01-XXXX), or a random one.
 const params = new URLSearchParams(location.search);
-// Code comes from the link (?code=EDGAR). Without one, make a random code so nobody has to type anything.
 function randomCode() {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const a = new Uint32Array(6); crypto.getRandomValues(a);
   return 'R' + Array.from(a, n => chars[n % chars.length]).join('');
 }
-$('code').value = (params.get('code') || '').trim() || randomCode();
-if (params.get('session')) $('session').value = params.get('session');
+$('code').value = (params.get('code') || '').trim().replace(/[^A-Za-z0-9_-]/g, '') || randomCode();
+
+// Remember progress so a reloaded page returns to the break.
+const KEY = 'rngt_' + $('code').value;
+// Test links (?code=TEST...) get a 1-minute break and aren't remembered.
+const IS_TEST = /^TEST/i.test($('code').value);
+const BREAK_MS = (IS_TEST ? 1 : BREAK_MINUTES) * 60 * 1000;
+function save(obj) { if (IS_TEST) return; try { localStorage.setItem(KEY, JSON.stringify(obj)); } catch (e) {} }
+function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
 
 function ensureAudioCtx() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   return audioCtx.resume();
 }
-
 async function getMic() {
   if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 }
-
+function releaseMic() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+}
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
 function pickMime() {
   const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
   if (!window.MediaRecorder) return '';
@@ -112,7 +218,7 @@ function pickMime() {
   return '';
 }
 
-// Schedules precise clicks, one per second. Returns a node; disconnect it to stop.
+// Precisely scheduled clicks at 1 Hz.
 function startMetronome(seconds) {
   const master = audioCtx.createGain();
   master.connect(audioCtx.destination);
@@ -130,6 +236,23 @@ function startMetronome(seconds) {
     osc.stop(t + 0.07);
   }
   return master;
+}
+
+// Soft tone to signal the end of the break.
+function chime() {
+  try {
+    ensureAudioCtx();
+    [660, 880].forEach((f, i) => {
+      const t = audioCtx.currentTime + i * 0.35;
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t); o.stop(t + 0.65);
+    });
+  } catch (e) {}
 }
 
 async function runTimed(seconds, timerEl, record) {
@@ -167,17 +290,13 @@ function blobToBase64(blob) {
     r.readAsDataURL(blob);
   });
 }
-
 function extFor(type) {
   if (type.includes('mp4')) return 'm4a';
   if (type.includes('ogg')) return 'ogg';
   return 'webm';
 }
-
 function fileName() {
-  const code = $('code').value.trim().replace(/[^A-Za-z0-9_-]/g, '') || 'Unknown';
-  const session = String(parseInt($('session').value, 10) || 1).padStart(2, '0');
-  return code + '_Session' + session + '.' + extFor(recordingBlob.type);
+  return $('code').value + '_Session' + String(seq).padStart(2, '0') + '.' + extFor(recordingBlob.type);
 }
 
 async function upload() {
@@ -189,8 +308,8 @@ async function upload() {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids a CORS preflight
       body: JSON.stringify({
-        code: $('code').value.trim(),
-        session: $('session').value,
+        code: $('code').value,
+        session: seq,
         mimeType: recordingBlob.type,
         ext: extFor(recordingBlob.type),
         device: navigator.userAgent,
@@ -200,7 +319,7 @@ async function upload() {
     const result = await res.json();
     if (!result.ok) throw new Error(result.error || 'Upload rejected');
     busy = false;
-    show('done');
+    afterUpload();
   } catch (err) {
     busy = false;
     $('failMsg').textContent = 'Details: ' + err.message;
@@ -208,14 +327,55 @@ async function upload() {
   }
 }
 
+function afterUpload() {
+  if (seq === 1) {
+    const breakEnd = Date.now() + BREAK_MS;
+    save({ stage: 'break', breakEnd });
+    startBreak(breakEnd);
+  } else {
+    save({ stage: 'done' });
+    show('done');
+  }
+}
+
+function startBreak(breakEnd) {
+  seq = 2;
+  show('break');
+  $('toSecond').hidden = true;
+  let iv = null;
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((breakEnd - Date.now()) / 1000));
+    $('breakTimer').textContent = fmt(left);
+    if (left <= 0) {
+      if (iv) clearInterval(iv);
+      $('breakNote').textContent = 'The break is over. Please continue when you are ready.';
+      $('toSecond').hidden = false;
+      chime();
+      document.title = 'Ready for sequence 2 · Random Number Generation Task';
+      return true;
+    }
+    return false;
+  };
+  if (!tick()) iv = setInterval(tick, 500);
+}
+
+function prepareSequence() {
+  $('readyTitle').textContent = 'Sequence ' + seq + ' of 2';
+  $('recTitle').textContent = 'Recording sequence ' + seq + ' of 2';
+  $('readyMsg').textContent = '';
+  $('redoPractice').hidden = seq !== 1;
+  show('ready');
+}
+
 // ----- Buttons -----
-$('toPractice').onclick = () => {
-  if (!$('consent').checked) { $('introMsg').textContent = 'Please tick the consent box to continue.'; return; }
-  show('practice');
+$('toInstructions').onclick = () => {
+  if (!$('consent').checked) { $('introMsg').textContent = 'Please tick the box to continue.'; return; }
+  show('instructions');
 };
+$('toPractice').onclick = () => show('practice');
 
 $('startPractice').onclick = async () => {
-  const ctxReady = ensureAudioCtx(); // must start inside the click for iPhone
+  const ctxReady = ensureAudioCtx(); // must start inside the tap on iPhone
   $('startPractice').disabled = true;
   $('practiceMsg').textContent = '';
   try {
@@ -229,24 +389,31 @@ $('startPractice').onclick = async () => {
   await runTimed(PRACTICE_SECONDS, $('practiceTimer'), false);
   $('startPractice').disabled = false;
   $('practiceTimer').textContent = '';
-  show('ready');
+  prepareSequence();
 };
-
 $('redoPractice').onclick = () => show('practice');
 
 $('startTest').onclick = async () => {
   const ctxReady = ensureAudioCtx();
-  await ctxReady;
+  try {
+    await getMic();
+    await ctxReady;
+  } catch (e) {
+    $('readyMsg').textContent = 'Microphone access was blocked. Please allow it in your browser settings and try again.';
+    return;
+  }
   show('recording');
   busy = true;
-  recordingBlob = await runTimed(TEST_SECONDS, $('testTimer'), true);
+  keepAwake(true);
+  recordingBlob = await runTimed(DIGITS, $('testTimer'), true);
+  keepAwake(false);
   busy = false;
-  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  releaseMic();
   upload();
 };
 
+$('toSecond').onclick = () => { document.title = 'Random Number Generation Task · Oliver Hull'; prepareSequence(); };
 $('retry').onclick = upload;
-
 $('download').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(recordingBlob);
@@ -256,7 +423,11 @@ $('download').onclick = () => {
 
 window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
 
-show('intro');
+// Start, or resume where this participant left off.
+const saved = load();
+if (saved && saved.stage === 'break') startBreak(saved.breakEnd);
+else if (saved && saved.stage === 'done') { seq = 2; show('done'); }
+else show('intro');
 </script>
 </body>
 </html>
