@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cognitive Fingerprint — Voice Test</title>
+</head>
+<body style="max-width:600px;margin:40px auto;padding:0 16px;text-align:center;font-family:sans-serif;line-height:1.5">
+
+<h1>Cognitive Fingerprint</h1>
+
+<!-- STEP 1: Intro and consent -->
+<div id="intro" data-step>
+  <p>For five minutes, you'll hear a click once every second. Each time you hear it, <b>say one number from 1 to 9 out loud</b>, as randomly as you can.</p>
+  <p>Find a quiet spot. Headphones are fine but not required.</p>
+  <p>Your recording is sent privately to the artist and used only for this project. It is stored under your participant code, not your name.</p>
+  <p><label>Participant code<br><input id="code" autocomplete="off"></label></p>
+  <p><label>Session number<br><input id="session" type="number" min="1" value="1" style="width:5em"></label></p>
+  <p><label><input type="checkbox" id="consent"> I agree to my voice being recorded and stored for this project.</label></p>
+  <p><button id="toPractice">Next: 10-second practice</button></p>
+  <p id="introMsg"></p>
+</div>
+
+<!-- STEP 2: Practice -->
+<div id="practice" data-step hidden>
+  <p>Let's practise for 10 seconds: say a number from 1 to 9 with each click. Your browser will ask to use your microphone, so please allow it.</p>
+  <p>This practice is <b>not</b> recorded or sent.</p>
+  <p><button id="startPractice">Start practice</button></p>
+  <p id="practiceTimer" style="font-size:2em"></p>
+  <p id="practiceMsg"></p>
+</div>
+
+<!-- STEP 3: Ready -->
+<div id="ready" data-step hidden>
+  <p>Great. Next is the real test: five minutes, one number from 1 to 9 per click.</p>
+  <p>Once it starts, keep going until the timer reaches zero. Your recording will send automatically when it finishes.</p>
+  <p><button id="startTest">Start 5-minute recording</button></p>
+  <p><button id="redoPractice">Practise again</button></p>
+</div>
+
+<!-- STEP 4: Recording -->
+<div id="recording" data-step hidden>
+  <p>Recording: say a number from 1 to 9 with each click.</p>
+  <p id="testTimer" style="font-size:3em"></p>
+</div>
+
+<!-- STEP 5: Uploading -->
+<div id="uploading" data-step hidden>
+  <p>Sending your recording… please keep this page open.</p>
+</div>
+
+<!-- STEP 6: Done -->
+<div id="done" data-step hidden>
+  <h2>Thank you!</h2>
+  <p>Your recording has been received. You can close this page.</p>
+</div>
+
+<!-- STEP 7: Upload failed -->
+<div id="failed" data-step hidden>
+  <p>Sorry — your recording couldn't be sent. Please check your internet connection and try again.</p>
+  <p><button id="retry">Try sending again</button></p>
+  <p>If it still won't send, download it and email it to the artist:</p>
+  <p><button id="download">Download recording</button></p>
+  <p id="failMsg" style="color:#888;font-size:0.85em"></p>
+</div>
+
+<script>
+// ===== SETTINGS =====
+// Paste your Google Apps Script web app URL here (ends in /exec)
+const UPLOAD_URL = 'https://script.google.com/macros/s/AKfycbydD3onnPERacLtfbUo498PImPxERgXQ0MM7raW0mcE4rHyODDGIfco9xfOqqy8-vAP/exec';
+const TEST_SECONDS = 300;
+const PRACTICE_SECONDS = 10;
+// ====================
+
+const $ = id => document.getElementById(id);
+let stream = null, audioCtx = null, recordingBlob = null, busy = false;
+
+function show(id) {
+  document.querySelectorAll('[data-step]').forEach(el => { el.hidden = el.id !== id; });
+}
+
+function fmt(s) {
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+// Prefill from link, e.g. yoursite.netlify.app/?code=P001&session=2
+const params = new URLSearchParams(location.search);
+if (params.get('code')) $('code').value = params.get('code');
+if (params.get('session')) $('session').value = params.get('session');
+
+function ensureAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx.resume();
+}
+
+async function getMic() {
+  if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+}
+
+function pickMime() {
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+  if (!window.MediaRecorder) return '';
+  for (const t of types) if (MediaRecorder.isTypeSupported(t)) return t;
+  return '';
+}
+
+// Schedules precise clicks, one per second. Returns a node; disconnect it to stop.
+function startMetronome(seconds) {
+  const master = audioCtx.createGain();
+  master.connect(audioCtx.destination);
+  const t0 = audioCtx.currentTime + 0.1;
+  for (let i = 0; i < seconds; i++) {
+    const t = t0 + i;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.frequency.value = 1000;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.4, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    osc.connect(g).connect(master);
+    osc.start(t);
+    osc.stop(t + 0.07);
+  }
+  return master;
+}
+
+async function runTimed(seconds, timerEl, record) {
+  let rec = null;
+  const parts = [];
+  if (record) {
+    const mime = pickMime();
+    rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : {});
+    rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+    rec.start(1000);
+  }
+  const metro = startMetronome(seconds);
+  const end = Date.now() + seconds * 1000;
+  timerEl.textContent = fmt(seconds);
+  await new Promise(resolve => {
+    const iv = setInterval(() => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      timerEl.textContent = fmt(left);
+      if (left <= 0) { clearInterval(iv); resolve(); }
+    }, 200);
+  });
+  metro.disconnect();
+  if (rec) {
+    await new Promise(resolve => { rec.onstop = resolve; rec.stop(); });
+    return new Blob(parts, { type: rec.mimeType || 'audio/webm' });
+  }
+  return null;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+function extFor(type) {
+  if (type.includes('mp4')) return 'm4a';
+  if (type.includes('ogg')) return 'ogg';
+  return 'webm';
+}
+
+function fileName() {
+  const code = $('code').value.trim().replace(/[^A-Za-z0-9_-]/g, '') || 'Unknown';
+  const session = String(parseInt($('session').value, 10) || 1).padStart(2, '0');
+  return code + '_Session' + session + '.' + extFor(recordingBlob.type);
+}
+
+async function upload() {
+  show('uploading');
+  busy = true;
+  try {
+    const audio = await blobToBase64(recordingBlob);
+    const res = await fetch(UPLOAD_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids a CORS preflight
+      body: JSON.stringify({
+        code: $('code').value.trim(),
+        session: $('session').value,
+        mimeType: recordingBlob.type,
+        ext: extFor(recordingBlob.type),
+        device: navigator.userAgent,
+        audio: audio
+      })
+    });
+    const result = await res.json();
+    if (!result.ok) throw new Error(result.error || 'Upload rejected');
+    busy = false;
+    show('done');
+  } catch (err) {
+    busy = false;
+    $('failMsg').textContent = 'Details: ' + err.message;
+    show('failed');
+  }
+}
+
+// ----- Buttons -----
+$('toPractice').onclick = () => {
+  if (!$('code').value.trim()) { $('introMsg').textContent = 'Please enter your participant code.'; return; }
+  if (!$('consent').checked) { $('introMsg').textContent = 'Please tick the consent box to continue.'; return; }
+  show('practice');
+};
+
+$('startPractice').onclick = async () => {
+  const ctxReady = ensureAudioCtx(); // must start inside the click for iPhone
+  $('startPractice').disabled = true;
+  $('practiceMsg').textContent = '';
+  try {
+    await getMic();
+    await ctxReady;
+  } catch (e) {
+    $('practiceMsg').textContent = 'Microphone access was blocked. Please allow it in your browser settings and try again.';
+    $('startPractice').disabled = false;
+    return;
+  }
+  await runTimed(PRACTICE_SECONDS, $('practiceTimer'), false);
+  $('startPractice').disabled = false;
+  $('practiceTimer').textContent = '';
+  show('ready');
+};
+
+$('redoPractice').onclick = () => show('practice');
+
+$('startTest').onclick = async () => {
+  const ctxReady = ensureAudioCtx();
+  await ctxReady;
+  show('recording');
+  busy = true;
+  recordingBlob = await runTimed(TEST_SECONDS, $('testTimer'), true);
+  busy = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  upload();
+};
+
+$('retry').onclick = upload;
+
+$('download').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(recordingBlob);
+  a.download = fileName();
+  a.click();
+};
+
+window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
+
+show('intro');
+</script>
+</body>
+</html>
