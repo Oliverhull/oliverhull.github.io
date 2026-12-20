@@ -24,6 +24,7 @@ hr{margin:48px 0 18px}
   <input id="code" type="hidden">
 
   <div id="intro" data-step>
+    <p id="recoveredMsg" hidden><i>Your earlier recording has now been sent. Thank you.</i></p>
     <p>Thank you for taking part. In this task you say numbers out loud, one each second, trying to make the sequence as random as possible.</p>
     <ul>
       <li><b>Task:</b> say numbers from 1 to 9 out loud, as randomly as you can</li>
@@ -63,7 +64,7 @@ hr{margin:48px 0 18px}
 
   <div id="ready" data-step hidden>
     <h2>Ready to record</h2>
-    <p>One number with each click, for 5 minutes. Once it begins, please continue until the timer reaches zero. The recording is sent automatically when it ends.</p>
+    <p>One number with each click, for 5 minutes. Please continue until the timer reaches zero if you can. The recording is sent automatically when it ends. If you need to finish early, press Stop and send.</p>
     <p>Remember: every number equally often, each one independent of the last, and no patterns.</p>
     <p><button id="startTest">Begin recording</button> <button id="redoPractice">Practise again</button></p>
     <p id="readyMsg"></p>
@@ -72,6 +73,7 @@ hr{margin:48px 0 18px}
   <div id="recording" data-step hidden>
     <p>Recording. Say one number from 1 to 9 with each click.</p>
     <h1 id="testTimer"></h1>
+    <p><button id="stopSend">Stop and send</button></p>
   </div>
 
   <div id="uploading" data-step hidden>
@@ -106,8 +108,9 @@ const PRACTICE_SECONDS = 20;
 // ====================
 
 const $ = id => document.getElementById(id);
-let stream = null, audioCtx = null, recordingBlob = null, busy = false, wakeLock = null;
+let stream = null, audioCtx = null, busy = false, wakeLock = null, stopNow = null;
 let seq = 1;
+let pending = null;   // { code, session, mimeType, seconds, complete, blob }
 
 function show(id) {
   document.querySelectorAll('[data-step]').forEach(el => { el.hidden = el.id !== id; });
@@ -123,12 +126,38 @@ function randomCode() {
   return 'R' + Array.from(a, n => chars[n % chars.length]).join('');
 }
 $('code').value = (params.get('code') || '').trim().replace(/[^A-Za-z0-9_-]/g, '') || randomCode();
+const CODE = $('code').value;
 
 // Session number: from the link (&session=2), otherwise counted on this device.
-const KEY = 'rngt_sessions_' + $('code').value;
+const KEY = 'rngt_sessions_' + CODE;
 function doneCount() { try { return parseInt(localStorage.getItem(KEY) || '0', 10) || 0; } catch (e) { return 0; } }
-function markDone() { try { localStorage.setItem(KEY, String(seq)); } catch (e) {} }
+function markDone(n) { try { if (n > doneCount()) localStorage.setItem(KEY, String(n)); } catch (e) {} }
 seq = parseInt(params.get('session'), 10) || doneCount() + 1;
+
+// ----- Backup: keeps the recording on this device until it has been sent -----
+function db() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('rngt', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('pending');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function backupPut(obj) {
+  try { const d = await db(); d.transaction('pending', 'readwrite').objectStore('pending').put(obj, CODE); } catch (e) {}
+}
+async function backupGet() {
+  try {
+    const d = await db();
+    return await new Promise(res => {
+      const r = d.transaction('pending').objectStore('pending').get(CODE);
+      r.onsuccess = () => res(r.result || null); r.onerror = () => res(null);
+    });
+  } catch (e) { return null; }
+}
+async function backupClear() {
+  try { const d = await db(); d.transaction('pending', 'readwrite').objectStore('pending').delete(CODE); } catch (e) {}
+}
 
 function ensureAudioCtx() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -173,32 +202,44 @@ function startMetronome(seconds) {
   return master;
 }
 
-
+// Runs the clicks for `seconds` (or until Stop). When recording, saves a backup
+// every few seconds and returns { blob, seconds, complete }.
 async function runTimed(seconds, timerEl, record) {
-  let rec = null;
+  let rec = null, mime = '';
   const parts = [];
+  const start = Date.now();
+  const elapsed = () => Math.min(seconds, Math.round((Date.now() - start) / 1000));
   if (record) {
-    const mime = pickMime();
+    mime = pickMime();
     rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : {});
-    rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+    mime = rec.mimeType || mime || 'audio/webm';
+    let n = 0;
+    rec.ondataavailable = e => {
+      if (!e.data || !e.data.size) return;
+      parts.push(e.data);
+      if (++n % 2 === 0) backupPut({ code: CODE, session: seq, mimeType: mime, seconds: elapsed(),
+                                     complete: false, blob: new Blob(parts, { type: mime }) });
+    };
     rec.start(1000);
   }
   const metro = startMetronome(seconds);
-  const end = Date.now() + seconds * 1000;
+  const end = start + seconds * 1000;
   timerEl.textContent = fmt(seconds);
+  let stopped = false;
   await new Promise(resolve => {
     const iv = setInterval(() => {
       const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
       timerEl.textContent = fmt(left);
       if (left <= 0) { clearInterval(iv); resolve(); }
     }, 200);
+    stopNow = () => { stopped = true; clearInterval(iv); resolve(); };
   });
+  stopNow = null;
   metro.disconnect();
-  if (rec) {
-    await new Promise(resolve => { rec.onstop = resolve; rec.stop(); });
-    return new Blob(parts, { type: rec.mimeType || 'audio/webm' });
-  }
-  return null;
+  if (!rec) return null;
+  await new Promise(resolve => { rec.onstop = resolve; rec.stop(); });
+  const secs = stopped ? elapsed() : seconds;
+  return { blob: new Blob(parts, { type: mime }), seconds: secs, complete: !stopped };
 }
 
 function blobToBase64(blob) {
@@ -214,43 +255,41 @@ function extFor(type) {
   if (type.includes('ogg')) return 'ogg';
   return 'webm';
 }
-function fileName() {
-  return $('code').value + '_Session' + String(seq).padStart(2, '0') + '.' + extFor(recordingBlob.type);
+function fileName(p) {
+  return p.code + '_Session' + String(p.session).padStart(2, '0') +
+         (p.complete ? '' : '_partial-' + p.seconds + 's') + '.' + extFor(p.mimeType);
+}
+
+async function send(p) {
+  const audio = await blobToBase64(p.blob);
+  const res = await fetch(UPLOAD_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids a CORS preflight
+    body: JSON.stringify({
+      code: p.code, session: p.session, mimeType: p.mimeType, ext: extFor(p.mimeType),
+      seconds: p.seconds, complete: p.complete,
+      device: navigator.userAgent, audio: audio
+    })
+  });
+  const result = await res.json();
+  if (!result.ok) throw new Error(result.error || 'Upload rejected');
+  await backupClear();
+  markDone(p.session);
 }
 
 async function upload() {
   show('uploading');
   busy = true;
   try {
-    const audio = await blobToBase64(recordingBlob);
-    const res = await fetch(UPLOAD_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids a CORS preflight
-      body: JSON.stringify({
-        code: $('code').value,
-        session: seq,
-        mimeType: recordingBlob.type,
-        ext: extFor(recordingBlob.type),
-        device: navigator.userAgent,
-        audio: audio
-      })
-    });
-    const result = await res.json();
-    if (!result.ok) throw new Error(result.error || 'Upload rejected');
+    await send(pending);
     busy = false;
-    afterUpload();
+    show('done');
   } catch (err) {
     busy = false;
     $('failMsg').textContent = 'Details: ' + err.message;
     show('failed');
   }
 }
-
-function afterUpload() {
-  markDone();
-  show('done');
-}
-
 
 function prepareSequence() {
   $('readyMsg').textContent = '';
@@ -296,24 +335,42 @@ $('startTest').onclick = async () => {
   show('recording');
   busy = true;
   keepAwake(true);
-  recordingBlob = await runTimed(DIGITS, $('testTimer'), true);
+  const r = await runTimed(DIGITS, $('testTimer'), true);
   keepAwake(false);
   busy = false;
   releaseMic();
+  pending = { code: CODE, session: seq, mimeType: r.blob.type || 'audio/webm',
+              seconds: r.seconds, complete: r.complete, blob: r.blob };
+  await backupPut(pending);
+  seq += 1;
   upload();
 };
 
+$('stopSend').onclick = () => { if (stopNow) stopNow(); };
 $('retry').onclick = upload;
 $('download').onclick = () => {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(recordingBlob);
-  a.download = fileName();
+  a.href = URL.createObjectURL(pending.blob);
+  a.download = fileName(pending);
   a.click();
 };
 
 window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
 
-show('intro');
+// On opening: send any recording left over from an earlier visit (closed early or failed to send).
+(async () => {
+  const left = await backupGet();
+  if (left && left.blob && left.blob.size) {
+    pending = left;
+    show('uploading');
+    try {
+      await send(left);
+      seq = Math.max(seq, left.session + 1);
+      $('recoveredMsg').hidden = false;
+    } catch (e) {}
+  }
+  show('intro');
+})();
 </script>
 </body>
 </html>
