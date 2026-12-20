@@ -24,7 +24,6 @@ hr{margin:48px 0 18px}
   <input id="code" type="hidden">
 
   <div id="intro" data-step>
-    <p id="recoveredMsg" hidden><i>Your earlier recording has now been sent. Thank you.</i></p>
     <p>Thank you for taking part. In this task you say numbers out loud, one each second, trying to make the sequence as random as possible.</p>
     <ul>
       <li><b>Task:</b> say numbers from 1 to 9 out loud, as randomly as you can</li>
@@ -64,7 +63,7 @@ hr{margin:48px 0 18px}
 
   <div id="ready" data-step hidden>
     <h2>Ready to record</h2>
-    <p>One number with each click, for 5 minutes. Please continue until the timer reaches zero if you can. The recording is sent automatically when it ends. If you need to finish early, press Stop and send.</p>
+    <p>One number with each click, for 5 minutes. Please continue until the timer reaches zero if you can. The recording is sent automatically when it ends.</p>
     <p>Remember: every number equally often, each one independent of the last, and no patterns.</p>
     <p><button id="startTest">Begin recording</button> <button id="redoPractice">Practise again</button></p>
     <p id="readyMsg"></p>
@@ -73,7 +72,6 @@ hr{margin:48px 0 18px}
   <div id="recording" data-step hidden>
     <p>Recording. Say one number from 1 to 9 with each click.</p>
     <h1 id="testTimer"></h1>
-    <p><button id="stopSend">Stop and send</button></p>
   </div>
 
   <div id="uploading" data-step hidden>
@@ -105,12 +103,14 @@ hr{margin:48px 0 18px}
 const UPLOAD_URL = 'https://script.google.com/macros/s/AKfycbydD3onnPERacLtfbUo498PImPxERgXQ0MM7raW0mcE4rHyODDGIfco9xfOqqy8-vAP/exec';
 const DIGITS = 300;            // 5 minutes at 1 Hz (study: 300 digits)
 const PRACTICE_SECONDS = 20;
+const PIECE_SECONDS = 10;      // how often the recording is sent while speaking
 // ====================
 
 const $ = id => document.getElementById(id);
-let stream = null, audioCtx = null, busy = false, wakeLock = null, stopNow = null;
+let stream = null, audioCtx = null, busy = false, wakeLock = null;
 let seq = 1;
-let pending = null;   // { code, session, mimeType, seconds, complete, blob }
+let streaming = false;         // true if the Drive script accepts pieces (version 2)
+let fullBlob = null;           // the whole recording, for retry / download
 
 function show(id) {
   document.querySelectorAll('[data-step]').forEach(el => { el.hidden = el.id !== id; });
@@ -134,30 +134,8 @@ function doneCount() { try { return parseInt(localStorage.getItem(KEY) || '0', 1
 function markDone(n) { try { if (n > doneCount()) localStorage.setItem(KEY, String(n)); } catch (e) {} }
 seq = parseInt(params.get('session'), 10) || doneCount() + 1;
 
-// ----- Backup: keeps the recording on this device until it has been sent -----
-function db() {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open('rngt', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('pending');
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-async function backupPut(obj) {
-  try { const d = await db(); d.transaction('pending', 'readwrite').objectStore('pending').put(obj, CODE); } catch (e) {}
-}
-async function backupGet() {
-  try {
-    const d = await db();
-    return await new Promise(res => {
-      const r = d.transaction('pending').objectStore('pending').get(CODE);
-      r.onsuccess = () => res(r.result || null); r.onerror = () => res(null);
-    });
-  } catch (e) { return null; }
-}
-async function backupClear() {
-  try { const d = await db(); d.transaction('pending', 'readwrite').objectStore('pending').delete(CODE); } catch (e) {}
-}
+// Check whether the Drive script can take the recording in pieces.
+fetch(UPLOAD_URL).then(r => r.json()).then(d => { streaming = d && d.v >= 2; }).catch(() => {});
 
 function ensureAudioCtx() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -181,6 +159,19 @@ function pickMime() {
   for (const t of types) if (MediaRecorder.isTypeSupported(t)) return t;
   return '';
 }
+function extFor(type) {
+  if (type.includes('mp4')) return 'm4a';
+  if (type.includes('ogg')) return 'ogg';
+  return 'webm';
+}
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
 
 // Precisely scheduled clicks at 1 Hz.
 function startMetronome(seconds) {
@@ -202,86 +193,118 @@ function startMetronome(seconds) {
   return master;
 }
 
-// Runs the clicks for `seconds` (or until Stop). When recording, saves a backup
-// every few seconds and returns { blob, seconds, complete }.
-async function runTimed(seconds, timerEl, record) {
-  let rec = null, mime = '';
-  const parts = [];
-  const start = Date.now();
-  const elapsed = () => Math.min(seconds, Math.round((Date.now() - start) / 1000));
-  if (record) {
-    mime = pickMime();
-    rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : {});
-    mime = rec.mimeType || mime || 'audio/webm';
-    let n = 0;
-    rec.ondataavailable = e => {
-      if (!e.data || !e.data.size) return;
-      parts.push(e.data);
-      if (++n % 2 === 0) backupPut({ code: CODE, session: seq, mimeType: mime, seconds: elapsed(),
-                                     complete: false, blob: new Blob(parts, { type: mime }) });
-    };
-    rec.start(1000);
-  }
-  const metro = startMetronome(seconds);
-  const end = start + seconds * 1000;
+function countdown(seconds, timerEl) {
+  const end = Date.now() + seconds * 1000;
   timerEl.textContent = fmt(seconds);
-  let stopped = false;
-  await new Promise(resolve => {
+  return new Promise(resolve => {
     const iv = setInterval(() => {
       const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
       timerEl.textContent = fmt(left);
       if (left <= 0) { clearInterval(iv); resolve(); }
     }, 200);
-    stopNow = () => { stopped = true; clearInterval(iv); resolve(); };
-  });
-  stopNow = null;
-  metro.disconnect();
-  if (!rec) return null;
-  await new Promise(resolve => { rec.onstop = resolve; rec.stop(); });
-  const secs = stopped ? elapsed() : seconds;
-  return { blob: new Blob(parts, { type: mime }), seconds: secs, complete: !stopped };
-}
-
-function blobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(',')[1]);
-    r.onerror = reject;
-    r.readAsDataURL(blob);
   });
 }
-function extFor(type) {
-  if (type.includes('mp4')) return 'm4a';
-  if (type.includes('ogg')) return 'ogg';
-  return 'webm';
-}
-function fileName(p) {
-  return p.code + '_Session' + String(p.session).padStart(2, '0') +
-         (p.complete ? '' : '_partial-' + p.seconds + 's') + '.' + extFor(p.mimeType);
-}
 
-async function send(p) {
-  const audio = await blobToBase64(p.blob);
+// ----- Sending the recording in pieces -----
+// Each piece is added to the same file in Drive, so whatever was said before the
+// page closed is already saved.
+let rec = null, rid = '', mime = '', allParts = [], unsent = [], pieceIndex = 0, recStart = 0, queue = Promise.resolve();
+const elapsed = () => Math.min(DIGITS, Math.round((Date.now() - recStart) / 1000));
+
+function payload(parts, complete) {
+  return blobToBase64(new Blob(parts, { type: mime })).then(audio => JSON.stringify({
+    rid, index: pieceIndex++, code: CODE, session: seq, mimeType: mime, ext: extFor(mime),
+    seconds: complete ? DIGITS : elapsed(), complete, device: navigator.userAgent, audio
+  }));
+}
+async function post(body, keepalive) {
   const res = await fetch(UPLOAD_URL, {
-    method: 'POST',
+    method: 'POST', keepalive: !!keepalive,
     headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids a CORS preflight
-    body: JSON.stringify({
-      code: p.code, session: p.session, mimeType: p.mimeType, ext: extFor(p.mimeType),
-      seconds: p.seconds, complete: p.complete,
-      device: navigator.userAgent, audio: audio
-    })
+    body
   });
-  const result = await res.json();
-  if (!result.ok) throw new Error(result.error || 'Upload rejected');
-  await backupClear();
-  markDone(p.session);
+  const r = await res.json();
+  if (!r.ok) throw new Error(r.error || 'Upload rejected');
+}
+// Sends the pieces in order, retrying a few times if the connection drops.
+// keepalive lets a piece finish sending even if the page is closing.
+function sendPiece(complete, keepalive) {
+  const parts = unsent; unsent = [];
+  const job = queue.then(async () => {
+    const body = await payload(parts, complete);
+    for (let attempt = 0; ; attempt++) {
+      try { return await post(body, keepalive); }
+      catch (e) { if (attempt >= 4) throw e; await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
+    }
+  });
+  queue = job.catch(() => {});
+  return job;
 }
 
-async function upload() {
+// If the page is hidden or closed during recording, send what hasn't been sent yet.
+function sendNow() {
+  if (!rec || rec.state !== 'recording' || !streaming || !unsent.length) return;
+  sendPiece(false, true).catch(() => {});
+}
+window.addEventListener('pagehide', sendNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendNow(); });
+
+async function record() {
+  mime = pickMime();
+  rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : {});
+  mime = rec.mimeType || mime || 'audio/webm';
+  rid = CODE + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  allParts = []; unsent = []; pieceIndex = 0;
+  let ticks = 0;
+  rec.ondataavailable = e => {
+    if (!e.data || !e.data.size) return;
+    allParts.push(e.data); unsent.push(e.data);
+    if (streaming && ++ticks % PIECE_SECONDS === 0) sendPiece(false).catch(() => {});
+  };
+  recStart = Date.now();
+  rec.start(1000);
+  const metro = startMetronome(DIGITS);
+  await countdown(DIGITS, $('testTimer'));
+  metro.disconnect();
+  await new Promise(resolve => { rec.onstop = resolve; rec.stop(); });
+  fullBlob = new Blob(allParts, { type: mime });
+}
+
+async function finish() {
   show('uploading');
   busy = true;
   try {
-    await send(pending);
+    if (streaming) {
+      await sendPiece(true);
+    } else {
+      // Older Drive script: send the whole recording at once.
+      const audio = await blobToBase64(fullBlob);
+      await post(JSON.stringify({ code: CODE, session: seq, mimeType: mime, ext: extFor(mime),
+        seconds: DIGITS, complete: true, device: navigator.userAgent, audio }));
+    }
+    rec = null;
+    markDone(seq);
+    seq += 1;
+    busy = false;
+    show('done');
+  } catch (err) {
+    busy = false;
+    $('failMsg').textContent = 'Details: ' + err.message;
+    show('failed');
+  }
+}
+
+// Retry after a failure: send the whole recording as one file.
+async function retryWhole() {
+  show('uploading');
+  busy = true;
+  try {
+    const audio = await blobToBase64(fullBlob);
+    await post(JSON.stringify({ code: CODE, session: seq, mimeType: mime, ext: extFor(mime),
+      seconds: DIGITS, complete: true, device: navigator.userAgent, audio }));
+    rec = null;
+    markDone(seq);
+    seq += 1;
     busy = false;
     show('done');
   } catch (err) {
@@ -315,7 +338,9 @@ $('startPractice').onclick = async () => {
     $('startPractice').disabled = false;
     return;
   }
-  await runTimed(PRACTICE_SECONDS, $('practiceTimer'), false);
+  const metro = startMetronome(PRACTICE_SECONDS);
+  await countdown(PRACTICE_SECONDS, $('practiceTimer'));
+  metro.disconnect();
   $('startPractice').disabled = false;
   $('practiceTimer').textContent = '';
   prepareSequence();
@@ -335,42 +360,23 @@ $('startTest').onclick = async () => {
   show('recording');
   busy = true;
   keepAwake(true);
-  const r = await runTimed(DIGITS, $('testTimer'), true);
+  await record();
   keepAwake(false);
-  busy = false;
   releaseMic();
-  pending = { code: CODE, session: seq, mimeType: r.blob.type || 'audio/webm',
-              seconds: r.seconds, complete: r.complete, blob: r.blob };
-  await backupPut(pending);
-  seq += 1;
-  upload();
+  finish();
 };
 
-$('stopSend').onclick = () => { if (stopNow) stopNow(); };
-$('retry').onclick = upload;
+$('retry').onclick = retryWhole;
 $('download').onclick = () => {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(pending.blob);
-  a.download = fileName(pending);
+  a.href = URL.createObjectURL(fullBlob);
+  a.download = CODE + '_Session' + String(seq).padStart(2, '0') + '.' + extFor(mime);
   a.click();
 };
 
-window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (busy && !streaming) { e.preventDefault(); e.returnValue = ''; } });
 
-// On opening: send any recording left over from an earlier visit (closed early or failed to send).
-(async () => {
-  const left = await backupGet();
-  if (left && left.blob && left.blob.size) {
-    pending = left;
-    show('uploading');
-    try {
-      await send(left);
-      seq = Math.max(seq, left.session + 1);
-      $('recoveredMsg').hidden = false;
-    } catch (e) {}
-  }
-  show('intro');
-})();
+show('intro');
 </script>
 </body>
 </html>
