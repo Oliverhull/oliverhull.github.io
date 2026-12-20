@@ -94,7 +94,7 @@
   <p>A 20-second practice so you can get used to the pace. Your browser will ask to use your microphone. Please allow it.</p>
   <p class="muted">The practice is not recorded.</p>
   <p class="timer" id="practiceTimer"></p>
-  <div class="actions"><button id="startPractice">Start practice</button></div>
+  <div class="actions"><button id="startPractice">Start practice</button><button class="secondary" id="skipPractice">Skip practice</button></div>
   <p class="msg" id="practiceMsg"></p>
 </section>
 
@@ -338,6 +338,7 @@ $('startPractice').onclick = async () => {
   prepareSequence();
 };
 $('redoPractice').onclick = () => show('practice');
+$('skipPractice').onclick = () => prepareSequence();
 
 $('startTest').onclick = async () => {
   const ctxReady = ensureAudioCtx();
