@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WebGPU fireplace</title>
+<meta name="description" content="A full-screen 3D fireplace in the browser: a black-framed firebox with a stacked log set, glowing embers and flames from a real-time GPU fluid simulation built with three.js and WebGPU. There are no on-screen controls: drag through the fire to stir the flames, or tap to stoke it and send up sparks. Looks like a modern fireplace insert or a yule log video, simulated live.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0705">
+<style>
+:root{color-scheme:dark;--bg:#0a0705;--ink:#f6ecdd;--dim:rgba(246,236,221,.7)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+body.idle{cursor:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+</style>
+<canvas id="c" aria-label="A fireplace with a live simulated fire. Drag through the flames to stir them, tap to stoke."></canvas>
+
+<style>
+#loader{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);transition:opacity 1.8s ease;z-index:5}
+#loader.gone{opacity:0;pointer-events:none}
+#status{margin:0;padding:0 24px;text-align:center;font:italic 400 clamp(22px,3vw,28px)/1.3 Georgia,serif;color:var(--dim)}
+#status small{display:block;margin:12px auto 0;max-width:34em;font:400 14px/1.5 system-ui,sans-serif;font-style:normal}
+</style>
+<div id="loader" role="status" aria-live="polite"><p id="status"></p></div>
+<script>setTimeout(function(){if(window.__fpStarted)return;var s=document.getElementById('status');s.textContent='The 3D library did not load.';var m=document.createElement('small');m.textContent='Open this page through a local web server rather than by double-clicking the file (see README.md).';s.appendChild(m);},20000);</script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three/build/three.webgpu.js",
+    "three/webgpu": "./lib/three/build/three.webgpu.js",
+    "three/tsl": "./lib/three/build/three.tsl.js",
+    "three/addons/": "./lib/three/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three/webgpu';
+import {
+	Fn, If, Loop, uniform, float, vec2, vec3, vec4, uvec3, color,
+	texture3D, textureStore, storageTexture, instancedArray, instanceIndex,
+	pass, renderOutput, screenUV, screenCoordinate, uv,
+	cameraPosition, cameraViewMatrix, cameraNear, cameraFar, perspectiveDepthToViewZ,
+	positionWorld, positionLocal, positionView, normalWorld, normalViewGeometry,
+	mix, smoothstep, clamp, min, max, exp, abs, sin, atan, length, dot, cross, sign, normalize,
+	floor, fract, mod, step, dFdx, dFdy, hash, interleavedGradientNoise, frameId, mx_noise_float, mx_worley_noise_vec2, texture
+} from 'three/tsl';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+{
+window.__fpStarted = true;
+const $ = ( id ) => document.getElementById( id );
+const Q = new URLSearchParams( location.search );
+const MANUAL = Q.has( 'manual' );
+const canvas = $( 'c' ), statusEl = $( 'status' ), loader = $( 'loader' );
+const say = ( text, detail ) => {
+
+	statusEl.textContent = text;
+	if ( detail ) { const s = document.createElement( 'small' ); s.textContent = detail; statusEl.appendChild( s ); }
+
+};
+const tick = () => new Promise( ( r ) => setTimeout( r, 30 ) );
+const state = { level: 0.55 };
+
+// the cursor hides after a few still seconds
+let running = false, idleTimer = 0;
+function wake() {
+
+	document.body.classList.remove( 'idle' );
+	clearTimeout( idleTimer );
+	idleTimer = setTimeout( () => { if ( running ) document.body.classList.add( 'idle' ); }, 3800 );
+
+}
+for ( const ev of [ 'pointermove', 'pointerdown', 'keydown' ] ) addEventListener( ev, wake, { passive: true } );
+
+
+// ---------------------------------------------------------------------------
+// Noise: tileable Perlin, baked on the CPU into small 3D textures
+// ---------------------------------------------------------------------------
+
+function perlinFactory( seed ) {
+
+	let s = ( seed * 2654435761 ) >>> 0;
+	const rnd = () => ( ( s = ( Math.imul( s, 1664525 ) + 1013904223 ) >>> 0 ) / 4294967296 );
+	const p = new Uint8Array( 256 );
+	for ( let i = 0; i < 256; i ++ ) p[ i ] = i;
+	for ( let i = 255; i > 0; i -- ) { const j = ( rnd() * ( i + 1 ) ) | 0; const t = p[ i ]; p[ i ] = p[ j ]; p[ j ] = t; }
+	const perm = new Uint8Array( 512 );
+	for ( let i = 0; i < 512; i ++ ) perm[ i ] = p[ i & 255 ];
+	const gx = [ 1, - 1, 1, - 1, 1, - 1, 1, - 1, 0, 0, 0, 0 ], gy = [ 1, 1, - 1, - 1, 0, 0, 0, 0, 1, - 1, 1, - 1 ], gz = [ 0, 0, 0, 0, 1, 1, - 1, - 1, 1, 1, - 1, - 1 ];
+	const grad = ( h, x, y, z ) => { h %= 12; return gx[ h ] * x + gy[ h ] * y + gz[ h ] * z; };
+	const fade = ( t ) => t * t * t * ( t * ( t * 6 - 15 ) + 10 );
+	return ( x, y, z, P ) => {
+
+		const xi = Math.floor( x ), yi = Math.floor( y ), zi = Math.floor( z );
+		const xf = x - xi, yf = y - yi, zf = z - zi;
+		const X0 = ( ( xi % P ) + P ) % P, Y0 = ( ( yi % P ) + P ) % P, Z0 = ( ( zi % P ) + P ) % P;
+		const X1 = ( X0 + 1 ) % P, Y1 = ( Y0 + 1 ) % P, Z1 = ( Z0 + 1 ) % P;
+		const A0 = perm[ X0 ], A1 = perm[ X1 ];
+		const B00 = perm[ A0 + Y0 ], B01 = perm[ A0 + Y1 ], B10 = perm[ A1 + Y0 ], B11 = perm[ A1 + Y1 ];
+		const u = fade( xf ), v = fade( yf ), w = fade( zf );
+		const n000 = grad( perm[ B00 + Z0 ], xf, yf, zf ), n100 = grad( perm[ B10 + Z0 ], xf - 1, yf, zf );
+		const n010 = grad( perm[ B01 + Z0 ], xf, yf - 1, zf ), n110 = grad( perm[ B11 + Z0 ], xf - 1, yf - 1, zf );
+		const n001 = grad( perm[ B00 + Z1 ], xf, yf, zf - 1 ), n101 = grad( perm[ B10 + Z1 ], xf - 1, yf, zf - 1 );
+		const n011 = grad( perm[ B01 + Z1 ], xf, yf - 1, zf - 1 ), n111 = grad( perm[ B11 + Z1 ], xf - 1, yf - 1, zf - 1 );
+		const x00 = n000 + u * ( n100 - n000 ), x10 = n010 + u * ( n110 - n010 );
+		const x01 = n001 + u * ( n101 - n001 ), x11 = n011 + u * ( n111 - n011 );
+		const y0 = x00 + v * ( x10 - x00 ), y1 = x01 + v * ( x11 - x01 );
+		return y0 + w * ( y1 - y0 );
+
+	};
+
+}
+
+// 64^3 RGBA: four octaves of tileable noise (periods 4, 8, 16, 32 per tile)
+function buildNoiseTexture() {
+
+	const N = 64, data = new Uint8Array( N * N * N * 4 );
+	const fns = [ perlinFactory( 3 ), perlinFactory( 7 ), perlinFactory( 11 ), perlinFactory( 19 ) ];
+	const periods = [ 4, 8, 16, 32 ];
+	let i = 0;
+	for ( let z = 0; z < N; z ++ ) for ( let y = 0; y < N; y ++ ) for ( let x = 0; x < N; x ++ ) {
+
+		for ( let c = 0; c < 4; c ++ ) {
+
+			const P = periods[ c ], k = P / N;
+			const v = fns[ c ]( x * k, y * k, z * k, P );
+			data[ i ++ ] = Math.max( 0, Math.min( 255, ( v * 0.62 + 0.5 ) * 255 ) );
+
+		}
+
+	}
+	const tex = new THREE.Data3DTexture( data, N, N, N );
+	tex.format = THREE.RGBAFormat;
+	tex.type = THREE.UnsignedByteType;
+	tex.minFilter = tex.magFilter = THREE.LinearFilter;
+	tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
+	tex.unpackAlignment = 1;
+	tex.needsUpdate = true;
+	return tex;
+
+}
+
+// 48^3 divergence-free curl noise (curl of a tileable vector potential), RMS = 1
+function buildCurlTexture() {
+
+	const M = 48, n = M * M * M;
+	const f = [ perlinFactory( 23 ), perlinFactory( 29 ), perlinFactory( 31 ) ];
+	const psi = [ new Float32Array( n ), new Float32Array( n ), new Float32Array( n ) ];
+	let i = 0;
+	for ( let z = 0; z < M; z ++ ) for ( let y = 0; y < M; y ++ ) for ( let x = 0; x < M; x ++ ) {
+
+		for ( let c = 0; c < 3; c ++ ) {
+
+			psi[ c ][ i ] = f[ c ]( x * 6 / M, y * 6 / M, z * 6 / M, 6 ) + 0.45 * f[ c ]( x * 12 / M + 0.5, y * 12 / M + 0.5, z * 12 / M + 0.5, 12 );
+
+		}
+		i ++;
+
+	}
+	const id = ( x, y, z ) => ( ( z + M ) % M ) * M * M + ( ( y + M ) % M ) * M + ( ( x + M ) % M );
+	const out = new Float32Array( n * 4 );
+	let sum = 0;
+	i = 0;
+	for ( let z = 0; z < M; z ++ ) for ( let y = 0; y < M; y ++ ) for ( let x = 0; x < M; x ++ ) {
+
+		const d = ( c, dx, dy, dz ) => ( psi[ c ][ id( x + dx, y + dy, z + dz ) ] - psi[ c ][ id( x - dx, y - dy, z - dz ) ] ) * 0.5;
+		const cx = d( 2, 0, 1, 0 ) - d( 1, 0, 0, 1 );
+		const cy = d( 0, 0, 0, 1 ) - d( 2, 1, 0, 0 );
+		const cz = d( 1, 1, 0, 0 ) - d( 0, 0, 1, 0 );
+		out[ i * 4 ] = cx; out[ i * 4 + 1 ] = cy; out[ i * 4 + 2 ] = cz;
+		sum += cx * cx + cy * cy + cz * cz;
+		i ++;
+
+	}
+	const k = 1 / Math.sqrt( sum / n ), half = new Uint16Array( n * 4 );
+	for ( let j = 0; j < n * 4; j ++ ) half[ j ] = THREE.DataUtils.toHalfFloat( out[ j ] * k );
+	const tex = new THREE.Data3DTexture( half, M, M, M );
+	tex.format = THREE.RGBAFormat;
+	tex.type = THREE.HalfFloatType;
+	tex.minFilter = tex.magFilter = THREE.LinearFilter;
+	tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
+	tex.needsUpdate = true;
+	return tex;
+
+}
+
+// smooth 1D value noise for the firelight flicker
+const vn = ( x ) => {
+
+	const h = ( n ) => { const s = Math.sin( n * 127.1 + 311.7 ) * 43758.5453; return ( s - Math.floor( s ) ) * 2 - 1; };
+	const i = Math.floor( x ), f = x - i, u = f * f * ( 3 - 2 * f );
+	return h( i ) + ( h( i + 1 ) - h( i ) ) * u;
+
+};
+const flicker = ( t ) => 0.1 * vn( t * 1.1 ) + 0.07 * vn( t * 3.3 + 7 ) + 0.05 * vn( t * 8.7 + 19 ) + 0.03 * vn( t * 19 + 41 );
+
+// ---------------------------------------------------------------------------
+// Shared uniforms
+// ---------------------------------------------------------------------------
+
+const uTime = uniform( 0 ), uDt = uniform( 1 / 60 ), uFrameDt = uniform( 1 / 60 );
+const uSimMin = uniform( new THREE.Vector3() ), uSimSize = uniform( new THREE.Vector3() ), uSimMax = uniform( new THREE.Vector3() );
+const uBuoy = uniform( 9.0 ), uWeight = uniform( 0.25 ), uTurb = uniform( 6.0 ), uTurbScale = uniform( 1.6 ), uTurbDecay = uniform( 0.5 ), uDamp = uniform( 0.5 );
+const uCool = uniform( 1 / 0.2 ), uDissip = uniform( 1 / 1.4 );
+const uEmitT = uniform( 0 ), uEmitSmoke = uniform( 2.5 ), uBurnLo = uniform( 0.4 );
+const uPokePos = uniform( new THREE.Vector3( 0, - 9, 0 ) ), uPokeVel = uniform( new THREE.Vector3() ), uPokeAmt = uniform( 0 ), uPokeRadius = uniform( 0.11 );
+const uFireIntensity = uniform( 21 ), uSmokeAbsorb = uniform( 1.0 );
+const uFireStart = uniform( new THREE.Color( 0xffe9a8 ) ), uFireMid = uniform( new THREE.Color( 0xff7a14 ) ), uFireEnd = uniform( new THREE.Color( 0xd41c00 ) );
+const uEmber = uniform( 0.3 ), uSpawn = uniform( 0 ), uSeed = uniform( 0 ), uSparkGlow = uniform( 6 );
+
+// ---------------------------------------------------------------------------
+// TSL helpers
+// ---------------------------------------------------------------------------
+
+let NZ = null; // texture3D node of the noise texture
+const nz = ( p ) => NZ.sample( p ).level( 0 );
+const fbm = ( v ) => v.r.mul( 0.5 ).add( v.g.mul( 0.27 ) ).add( v.b.mul( 0.15 ) ).add( v.a.mul( 0.08 ) );
+const ss = ( a, b, x ) => ( a <= b ? smoothstep( a, b, x ) : smoothstep( b, a, x ).oneMinus() );
+
+// bump mapping from any procedural height (in metres), via screen-space derivatives
+const bump = ( h ) => {
+
+	const dpx = dFdx( positionView ), dpy = dFdy( positionView ), n = normalViewGeometry;
+	const r1 = cross( dpy, n ), r2 = cross( n, dpx ), det = dot( dpx, r1 );
+	const dh = vec2( dFdx( h ), dFdy( h ) );
+	return normalize( abs( det ).mul( n ).sub( sign( det ).mul( r1.mul( dh.x ).add( r2.mul( dh.y ) ) ) ) );
+
+};
+
+const fireRamp = Fn( ( [ t ] ) => {
+
+	const c = mix( vec3( 0 ), uFireEnd, smoothstep( 0.03, 0.3, t ) ).toVar();
+	c.assign( mix( c, uFireMid, smoothstep( 0.3, 0.62, t ) ) );
+	c.assign( mix( c, uFireStart, smoothstep( 0.62, 1.0, t ) ) );
+	return c;
+
+} );
+
+const emberRamp = Fn( ( [ t ] ) => {
+
+	const c = mix( vec3( 0 ), vec3( 0.32, 0.02, 0.003 ), smoothstep( 0.0, 0.25, t ) ).toVar();
+	c.assign( mix( c, vec3( 1.0, 0.2, 0.02 ), smoothstep( 0.25, 0.62, t ) ) );
+	c.assign( mix( c, vec3( 1.0, 0.52, 0.13 ), smoothstep( 0.62, 1.0, t ) ) );
+	return c;
+
+} );
+
+// ---------------------------------------------------------------------------
+// Logs: shared by the meshes, the emitters and the spark spawner
+// ---------------------------------------------------------------------------
+
+const LOGS = [
+	{ a: [ - 0.45, 0.1453, - 0.345 ], b: [ 0.45, 0.1453, - 0.315 ], r: 0.09, roll: 0.4 },
+	{ a: [ - 0.4426, 0.0796, - 0.1092 ], b: [ 0.0826, 0.2315, - 0.2708 ], r: 0.07, roll: - 0.3, flip: true },
+	{ a: [ 0.4679, 0.102, - 0.0852 ], b: [ - 0.0179, 0.3499, - 0.2148 ], r: 0.068, roll: 0.5 },
+	{ a: [ - 0.34, 0.133, - 0.015 ], b: [ 0.32, 0.133, - 0.035 ], r: 0.062, roll: - 0.6, flip: true },
+	{ a: [ 0.15, 0.0891, 0.105 ], b: [ 0.43, 0.0871, 0.075 ], r: 0.03, roll: 0.7 },
+	{ a: [ - 0.5, 0.0891, 0.09 ], b: [ - 0.21, 0.0911, 0.11 ], r: 0.028, roll: - 0.4, flip: true }
+].map( ( L ) => {
+
+	const a = new THREE.Vector3( ...L.a ), b = new THREE.Vector3( ...L.b ), dir = b.clone().sub( a ), len = dir.length();
+	return { ...L, a, b, len, dir: dir.normalize(), center: a.clone().add( b ).multiplyScalar( 0.5 ) };
+
+} );
+
+// ---------------------------------------------------------------------------
+// Materials (all procedural)
+// ---------------------------------------------------------------------------
+
+function blackMat() {
+
+	const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.82 } );
+	m.colorNode = color( 0x050404 ).mul( fbm( nz( positionWorld.mul( 1.6 ) ) ).mul( 0.7 ).add( 0.65 ) );
+	return m;
+
+}
+
+// charred log with glowing cracks; glow = 0 gives plain bark for the log stack
+function logMat( halfLen, glow ) {
+
+	const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
+	const p = positionLocal;
+	const m1 = mx_noise_float( vec3( p.x.mul( 12.8 ), p.y.mul( 33.6 ), p.z.mul( 33.6 ) ).add( 0.31 ) );
+	const m2 = mx_noise_float( vec3( p.x.mul( 40.0 ), p.y.mul( 85.0 ), p.z.mul( 85.0 ) ).add( 0.77 ) );
+	const crackA = ss( 0.04, 0.0, abs( m1 ) );
+	const crackB = ss( 0.028, 0.0, abs( m2 ) ).mul( 0.5 );
+	const cracks = max( crackA, crackB );
+	const charN = fbm( nz( p.mul( 2.6 ).add( 0.13 ) ) );
+	const cap = smoothstep( halfLen - 0.006, halfLen - 0.002, abs( p.x ) );
+	const rings = fract( length( p.yz ).mul( 140.0 ).add( m1.mul( 2.0 ) ) );
+	const groove = ss( 0.1, 0.0, abs( fract( atan( p.z, p.y ).mul( 1.6 ).add( m1.mul( 1.2 ) ) ).sub( 0.5 ) ) );
+	const bark = mix( color( 0x2c231c ), color( 0x67584a ), smoothstep( 0.42, 0.64, charN ) ).mul( groove.mul( - 0.65 ).add( 1.0 ) );
+	const endGrain = mix( color( 0x6b4a2e ), color( 0x3a2616 ), smoothstep( 0.3, 0.7, rings ) );
+	let col = mix( bark, endGrain, cap );
+	if ( glow > 0 ) {
+
+		col = mix( col, color( 0x0b0908 ), smoothstep( 0.4, 0.6, charN ).mul( 0.6 ) );
+		col = mix( col, color( 0x8d877f ), smoothstep( 0.6, 0.74, nz( p.mul( 4.0 ).add( 0.53 ) ).g ).mul( 0.8 ) );
+		col = mix( col, color( 0x040303 ), cracks.mul( cap.oneMinus() ) );
+
+	}
+	m.colorNode = col;
+	if ( glow > 0 ) {
+
+		const under = ss( 0.45, - 0.65, normalWorld.y );
+		const core = length( positionWorld.sub( vec3( 0.0, 0.2, - 0.18 ) ).mul( vec3( 0.85, 1.5, 1.5 ) ) );
+		const heat = clamp( under.mul( 0.55 ).add( ss( 0.3, 0.04, core ).mul( 0.55 ) ).add( cap.mul( 0.15 ) ), 0, 1 );
+		const pulse = nz( p.mul( 1.4 ).add( vec3( uTime.mul( 0.05 ), uTime.mul( - 0.03 ), 0.4 ) ) ).r;
+		const g = cracks.mul( heat ).mul( pulse.mul( 1.1 ).add( 0.35 ) ).add( heat.mul( under ).mul( pulse ).mul( 0.25 ) ).clamp( 0, 1 );
+		m.emissiveNode = emberRamp( g ).mul( g ).mul( uEmber ).mul( 2.4 * glow );
+
+	}
+	return m;
+
+}
+
+// the scanned log: its own bark textures, charred near the fire, with glowing cracks on the hot undersides
+function modelLogMat( src ) {
+
+	const m = new THREE.MeshStandardNodeMaterial( { roughness: 1, metalness: 0 } );
+	m.normalMap = src.normalMap;
+	m.roughnessMap = src.roughnessMap;
+	const p = positionLocal, base = texture( src.map ).rgb;
+	const under = ss( 0.4, - 0.6, normalWorld.y );
+	const core = length( positionWorld.sub( vec3( 0.0, 0.2, - 0.19 ) ).mul( vec3( 0.85, 1.4, 1.5 ) ) );
+	const heat = clamp( under.mul( 0.55 ).add( ss( 0.32, 0.05, core ).mul( 0.6 ) ), 0, 1 );
+	const charred = clamp( heat.mul( 0.9 ).add( fbm( nz( p.mul( 1.3 ).add( 0.21 ) ) ).sub( 0.5 ).mul( 1.2 ) ), 0, 1 );
+	m.colorNode = mix( base, base.mul( vec3( 0.32, 0.3, 0.29 ) ), charred.mul( 0.85 ) );
+	const cells = mx_worley_noise_vec2( p.mul( vec3( 9.0, 15.0, 15.0 ) ) );
+	const crack = ss( 0.07, 0.0, cells.y.sub( cells.x ) );
+	const pulse = nz( p.mul( 0.9 ).add( vec3( uTime.mul( 0.05 ), uTime.mul( - 0.03 ), 0.4 ) ) ).r;
+	const g = crack.mul( heat ).mul( pulse.mul( 1.2 ).add( 0.3 ) ).add( heat.mul( under ).mul( pulse ).mul( 0.2 ) ).clamp( 0, 1 );
+	m.emissiveNode = emberRamp( g ).mul( g ).mul( uEmber ).mul( 2.6 );
+	return m;
+
+}
+
+function rockMat() {
+
+	const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.3, metalness: 0.15 } );
+	const ih = hash( instanceIndex );
+	const n = nz( positionLocal.mul( 0.9 ).add( vec3( ih.mul( 7.0 ), ih.mul( 3.0 ), uTime.mul( 0.02 ) ) ) );
+	const heat = ss( 0.5, 0.0, length( positionWorld.xz.sub( vec2( 0.0, - 0.2 ) ).mul( vec2( 0.85, 2.4 ) ) ) ).mul( ih.mul( 0.7 ).add( 0.5 ) );
+	const pulse = sin( uTime.mul( ih.mul( 1.3 ).add( 0.5 ) ).add( ih.mul( 40.0 ) ) ).mul( 0.25 ).add( 0.75 );
+	const g = smoothstep( 0.35, 0.72, fbm( n ) ).mul( heat ).mul( pulse ).clamp( 0, 1 );
+	m.colorNode = mix( color( 0x0b0c0e ), color( 0x3a3c41 ), n.a.mul( ih.mul( 0.6 ).add( 0.4 ) ) );
+	m.emissiveNode = emberRamp( g ).mul( g ).mul( uEmber ).mul( 3.5 );
+	return m;
+
+}
+
+function bedMat() {
+
+	const m = new THREE.MeshStandardNodeMaterial( { roughness: 1.0 } );
+	const p = positionWorld, n = nz( p.mul( 3.4 ).add( vec3( 0.0, 0.0, uTime.mul( 0.004 ) ) ) ), f = nz( p.mul( 11.0 ) );
+	const heat = ss( 0.36, 0.02, length( p.xz.sub( vec2( 0.0, - 0.19 ) ).mul( vec2( 1.0, 1.9 ) ) ) );
+	const pulse = nz( p.mul( 2.0 ).add( vec3( uTime.mul( 0.04 ), uTime.mul( 0.03 ), 0.0 ) ) ).r;
+	const coals = smoothstep( 0.42, 0.62, f.b.mul( 0.6 ).add( n.g.mul( 0.4 ) ) );
+	const g = coals.mul( heat ).mul( pulse.mul( 1.2 ).add( 0.3 ) ).clamp( 0, 1 );
+	m.colorNode = mix( color( 0x2a2623 ), color( 0x0b0a09 ), coals.max( heat.mul( 0.6 ) ) ).mul( f.a.mul( 0.4 ).add( 0.8 ) );
+	m.emissiveNode = emberRamp( g ).mul( g ).mul( uEmber ).mul( 4.0 );
+	m.normalNode = bump( f.a.mul( 0.002 ) );
+	return m;
+
+}
+
+// ---------------------------------------------------------------------------
+// Geometry helpers
+// ---------------------------------------------------------------------------
+
+function logGeometry( r, len, seed ) {
+
+	const g = new THREE.CylinderGeometry( r, r, len, 30, 14, false );
+	g.rotateZ( - Math.PI / 2 ); // axis along +x
+	const pn = perlinFactory( seed ), pos = g.attributes.position;
+	for ( let i = 0; i < pos.count; i ++ ) {
+
+		const x = pos.getX( i ), y = pos.getY( i ), z = pos.getZ( i ), a = Math.atan2( z, y );
+		const ca = Math.cos( a ), sa = Math.sin( a );
+		const k = 1 + 0.07 * pn( x * 7 + 20, ca * 1.4 + 20, sa * 1.4 + 20, 256 ) + 0.035 * pn( x * 22 + 40, ca * 4 + 40, sa * 4 + 40, 256 );
+		const bow = 0.012 * Math.sin( ( x / len + 0.5 ) * Math.PI );
+		pos.setXYZ( i, x, y * k + bow, z * k );
+
+	}
+	g.computeVertexNormals();
+	return g;
+
+}
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+
+async function boot() {
+
+	let gpuOK = false;
+	if ( ! Q.has( 'webgl' ) && navigator.gpu ) {
+
+		// keep the probe adapter referenced: some Chrome builds drop the whole WebGPU instance when it is collected
+		try { window.__fpAdapter = await navigator.gpu.requestAdapter(); gpuOK = !! window.__fpAdapter; } catch ( e ) { gpuOK = false; }
+
+	}
+
+	const renderer = new THREE.WebGPURenderer( { canvas, antialias: false, forceWebGL: ! gpuOK, powerPreference: 'high-performance' } );
+	await renderer.init();
+	const useSim = !! renderer.backend.isWebGPUBackend;
+	const mobile = /Android|iPhone|iPad|iPod/i.test( navigator.userAgent ) || ( navigator.maxTouchPoints > 1 && /Mac/.test( navigator.platform ) );
+	renderer.setPixelRatio( Math.min( devicePixelRatio, mobile ? 1.25 : 1.5 ) );
+	renderer.setSize( innerWidth, innerHeight );
+	renderer.toneMapping = THREE.ACESFilmicToneMapping;
+	renderer.toneMappingExposure = 1.1;
+	renderer.setClearColor( 0x000000, 0 );
+
+	await tick();
+	const noiseTex = buildNoiseTexture();
+	NZ = texture3D( noiseTex );
+	const curlTex = useSim ? buildCurlTexture() : null;
+
+	// ---------------- simulation grid ----------------
+	const H = { coarse: 0.02, medium: 0.0125, fine: 0.01 }[ Q.get( 'grid' ) ] || ( mobile ? 0.0125 : 0.01 );
+	const GX = Math.round( 1.0 / H ), GY = Math.round( 0.95 / H ), GZ = Math.round( 0.48 / H );
+	const SIZE = new THREE.Vector3( GX * H, GY * H, GZ * H );
+	const MIN = new THREE.Vector3( - SIZE.x / 2, 0.075, - 0.455 );
+	uSimMin.value.copy( MIN );
+	uSimSize.value.copy( SIZE );
+	uSimMax.value.copy( MIN ).add( SIZE );
+
+	// ---------------- scene ----------------
+	const scene = new THREE.Scene();
+	scene.background = new THREE.Color( 0x040302 );
+	const camera = new THREE.PerspectiveCamera( 36, innerWidth / innerHeight, 0.05, 30 );
+
+	const add = ( geo, mat, x, y, z, o = {} ) => {
+
+		const m = new THREE.Mesh( geo, mat );
+		m.position.set( x, y, z );
+		if ( o.rx ) m.rotation.x = o.rx;
+		if ( o.ry ) m.rotation.y = o.ry;
+		if ( o.rz ) m.rotation.z = o.rz;
+		m.castShadow = o.cast !== false;
+		m.receiveShadow = true;
+		scene.add( m );
+		return m;
+
+	};
+
+	const black = blackMat();
+	add( new THREE.PlaneGeometry( 9, 5 ), black, 0, 2.0, - 0.5, { cast: false } );
+	add( new THREE.PlaneGeometry( 9, 5 ), black, 0, 0.06, 0, { rx: - Math.PI / 2, cast: false } );
+
+	// stacked log set, made from the scanned log (procedural logs if it can't load)
+	let logModel = null;
+	try {
+
+		const gltf = await new GLTFLoader().loadAsync( './assets/log.glb' );
+		gltf.scene.traverse( ( o ) => { if ( o.isMesh && ! logModel ) logModel = o; } );
+
+	} catch ( err ) { console.warn( 'Log model did not load, using procedural logs.', err ); }
+	const UP = new THREE.Vector3( 0, 1, 0 ), basis = new THREE.Matrix4();
+	const dims = logModel ? new THREE.Vector3().fromArray( logModel.userData.dims || [ 1.343, 0.397, 0.405 ] ) : null;
+	const barkMat = logModel ? modelLogMat( logModel.material ) : null;
+	LOGS.forEach( ( L, i ) => {
+
+		const m = logModel ? new THREE.Mesh( logModel.geometry, barkMat ) : new THREE.Mesh( logGeometry( L.r, L.len, 5 + i ), logMat( L.len / 2, 1 ) );
+		m.position.copy( L.center );
+		// the log's length runs along the axis and its scanned top stays up, then it is rolled about its length;
+		// the set was settled offline against the scanned mesh so no two logs overlap
+		const ax = L.flip ? L.dir.clone().negate() : L.dir.clone(), az = new THREE.Vector3().crossVectors( ax, UP ).normalize();
+		m.quaternion.setFromRotationMatrix( basis.makeBasis( ax, new THREE.Vector3().crossVectors( az, ax ), az ) );
+		m.rotateX( L.roll );
+		if ( dims ) m.scale.set( L.len / dims.x, 2 * L.r / dims.y, 2 * L.r / dims.z );
+		scene.add( m );
+
+	} );
+
+	// glowing bed under the logs
+	const bedGeo = new THREE.PlaneGeometry( 0.95, 0.46, 76, 38 );
+	bedGeo.rotateX( - Math.PI / 2 );
+	{
+
+		const pn = perlinFactory( 77 ), pos = bedGeo.attributes.position;
+		for ( let i = 0; i < pos.count; i ++ ) {
+
+			const x = pos.getX( i ), z = pos.getZ( i );
+			const e = Math.max( 0, 1 - Math.hypot( x / 0.475, z / 0.23 ) );
+			pos.setY( i, e * ( 0.012 + 0.016 * ( pn( x * 18 + 9, z * 18 + 9, 1.5, 256 ) * 0.5 + 0.5 ) ) );
+
+		}
+		bedGeo.computeVertexNormals();
+
+	}
+	add( bedGeo, bedMat(), 0, 0.061, - 0.2, { cast: false } );
+
+	// ember rocks: a strip along the front and more under the logs
+	const rockGeo = new THREE.IcosahedronGeometry( 1, 1 );
+	{
+
+		const pos = rockGeo.attributes.position, pn = perlinFactory( 91 );
+		for ( let i = 0; i < pos.count; i ++ ) {
+
+			const x = pos.getX( i ), y = pos.getY( i ), z = pos.getZ( i ), k = 0.8 + 0.35 * pn( x * 1.7 + 5, y * 1.7 + 5, z * 1.7 + 5, 256 );
+			pos.setXYZ( i, x * k, y * k, z * k );
+
+		}
+		rockGeo.computeVertexNormals();
+
+	}
+	const NR = 760, rocks = new THREE.InstancedMesh( rockGeo, rockMat(), NR ), dummy = new THREE.Object3D();
+	let rs = 12345;
+	const rnd = () => ( ( rs = ( Math.imul( rs, 1664525 ) + 1013904223 ) >>> 0 ) / 4294967296 );
+	for ( let i = 0; i < NR; i ++ ) {
+
+		const front = i < 620, s = 0.005 + rnd() ** 2 * ( front ? 0.012 : 0.011 );
+		dummy.position.set( ( rnd() * 2 - 1 ) * ( front ? 0.64 : 0.4 ), 0.061 + s * 0.45, front ? - 0.13 + rnd() * 0.27 : - 0.36 + rnd() * 0.3 );
+		dummy.scale.set( s * ( 1 + rnd() * 0.5 ), s * 0.7, s * ( 1 + rnd() * 0.5 ) );
+		dummy.rotation.set( rnd() * 3, rnd() * 3, rnd() * 3 );
+		dummy.updateMatrix();
+		rocks.setMatrixAt( i, dummy.matrix );
+
+	}
+	scene.add( rocks );
+
+	// ---------------- lights ----------------
+	const fireLight = new THREE.PointLight( 0xff8a3a, 0, 0, 2 );
+	fireLight.position.set( 0, 0.42, - 0.18 );
+	scene.add( fireLight );
+	const glowLight = new THREE.PointLight( 0xff7a30, 0, 1.6, 2 );
+	glowLight.position.set( 0, 0.14, 0.03 );
+	scene.add( glowLight );
+	// soft warm fill from the room, catching the front of the frame and the logs
+	const bounceLight = new THREE.PointLight( 0xff9550, 0, 6, 2 );
+	bounceLight.position.set( 0, 0.7, 1.4 );
+	scene.add( bounceLight );
+	scene.add( new THREE.HemisphereLight( 0x2a3038, 0x0e0906, 0.5 ) );
+
+	// ---------------- fluid simulation (WebGPU compute) ----------------
+	let sim = null;
+	if ( useSim ) {
+
+		sim = createSim( { GX, GY, GZ, curlTex } );
+
+	}
+
+	// ---------------- volumetric flames ----------------
+	const scenePass = pass( scene, camera );
+	const sceneColor = scenePass.getTextureNode( 'output' );
+	const sceneDepth = scenePass.getTextureNode( 'depth' );
+
+	const sampleFire = useSim ? ( p ) => {
+
+		const s = sim.dye.sample( p.sub( uSimMin ).div( uSimSize ) ).level( 0 );
+		return vec2( s.g, s.r );
+
+	} : ( p ) => {
+
+		// simplified procedural flames for the WebGL fallback
+		const y = p.y.sub( 0.15 ).div( 0.62 );
+		const x = p.x.div( float( 1 ).sub( y.clamp( 0, 1 ).mul( 0.35 ) ) );
+		const z = p.z.add( 0.175 );
+		const fuel = ss( 0.44, 0.2, abs( x ) ).mul( exp( z.mul( z ).mul( - 120.0 ) ) );
+		const n1 = nz( vec3( x.mul( 1.3 ), p.y.mul( 0.8 ).sub( uTime.mul( 0.45 ) ), z.mul( 1.3 ).add( uTime.mul( 0.04 ) ) ) );
+		const warp = vec3( n1.r.sub( 0.5 ), 0, n1.g.sub( 0.5 ) ).mul( 0.3 );
+		const n2 = nz( vec3( x.mul( 2.2 ), p.y.mul( 1.1 ).sub( uTime.mul( 0.8 ) ), z.mul( 2.2 ) ).add( warp ) );
+		const fall = clamp( float( 1 ).sub( y ), 0, 1 );
+		const T = fuel.mul( fbm( n2 ).mul( 2.6 ).sub( 0.72 ) ).mul( fall.mul( fall ).mul( 1.9 ) ).mul( smoothstep( - 0.12, 0.05, y ) ).mul( uEmitT );
+		return vec2( clamp( T, 0, 1.3 ), 0 );
+
+	};
+
+	const STEPS = 48;
+	const fireMat = new THREE.MeshBasicNodeMaterial( { side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false } );
+	fireMat.blending = THREE.NoBlending;
+	fireMat.fragmentNode = Fn( () => {
+
+		const ro = cameraPosition;
+		const rd = normalize( positionWorld.sub( ro ) ).toVar();
+		const inv = vec3( 1 ).div( rd );
+		const t0 = uSimMin.sub( ro ).mul( inv ), t1 = uSimMax.sub( ro ).mul( inv );
+		const tmn = min( t0, t1 ), tmx = max( t0, t1 );
+		const tN = max( max( tmn.x, tmn.y ), max( tmn.z, 0.0 ) );
+		const tF = min( min( tmx.x, tmx.y ), tmx.z ).toVar();
+		// stop at the opaque scene (logs, walls, the lintel)
+		const vz = perspectiveDepthToViewZ( sceneDepth.sample( screenUV ), cameraNear, cameraFar );
+		const rdv = cameraViewMatrix.mul( vec4( rd, 0 ) ).xyz;
+		tF.assign( min( tF, vz.div( rdv.z ) ) );
+		const dt = max( tF.sub( tN ), 0.0 ).div( STEPS ).toVar();
+		const t = tN.add( dt.mul( interleavedGradientNoise( screenCoordinate ) ) ).toVar();
+		const col = vec3( 0 ).toVar(), tr = float( 1 ).toVar();
+		Loop( STEPS, () => {
+
+			const p = ro.add( rd.mul( t ) );
+			const s = sampleFire( p );
+			const nd = nz( p.mul( vec3( 2.6, 1.5, 2.6 ) ).add( vec3( 0.13, uTime.mul( - 1.2 ), uTime.mul( 0.07 ) ) ) );
+			const T = s.x.mul( nd.b.mul( 0.7 ).add( nd.a.mul( 0.6 ) ).add( 0.35 ) );
+			const e = fireRamp( T ).mul( T.mul( T ) ).mul( smoothstep( 0.1, 0.28, T ) ).mul( uFireIntensity );
+			col.addAssign( e.mul( tr ).mul( dt ) );
+			tr.mulAssign( exp( s.y.mul( uSmokeAbsorb ).mul( dt ).negate() ) );
+			t.addAssign( dt );
+
+		} );
+		return vec4( col, tr.oneMinus() );
+
+	} )();
+
+	const fireScene = new THREE.Scene();
+	const fireBox = new THREE.Mesh( new THREE.BoxGeometry( SIZE.x, SIZE.y, SIZE.z ), fireMat );
+	fireBox.position.copy( MIN ).addScaledVector( SIZE, 0.5 );
+	fireBox.frustumCulled = false;
+	fireScene.add( fireBox );
+	const firePass = pass( fireScene, camera );
+	let fireScale = mobile ? 0.45 : 0.5;
+	firePass.setResolutionScale( fireScale );
+
+	// ---------------- sparks ----------------
+	const NS = useSim ? 640 : 260;
+	const sparkMat = new THREE.SpriteNodeMaterial( { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } );
+	let sparkUpdate = null, sPosN, sVelN, lifeFrac, alive;
+	if ( useSim ) {
+
+		const sPos = instancedArray( NS, 'vec4' ), sVel = instancedArray( NS, 'vec4' );
+		sparkUpdate = Fn( () => {
+
+			const P = sPos.element( instanceIndex ), V = sVel.element( instanceIndex );
+			const pos = P.xyz.toVar(), vel = V.xyz.toVar(), life = P.w.sub( uFrameDt ).toVar(), maxL = V.w.toVar();
+			If( life.lessThanEqual( 0.0 ), () => {
+
+				const seed = instanceIndex.add( uSeed.toUint() );
+				const r0 = hash( seed ), r1 = hash( seed.add( 9173 ) ), r2 = hash( seed.add( 1291 ) ), r3 = hash( seed.add( 5381 ) ), r4 = hash( seed.add( 7717 ) ), r5 = hash( seed.add( 3011 ) );
+				If( r0.lessThan( uSpawn ), () => {
+
+					pos.assign( vec3( r1.mul( 0.62 ).sub( 0.31 ), r2.mul( 0.13 ).add( 0.21 ), r3.mul( - 0.2 ).sub( 0.08 ) ) );
+					vel.assign( vec3( r4.sub( 0.5 ).mul( 0.5 ), r5.mul( 1.0 ).add( 0.45 ), r2.sub( 0.5 ).mul( 0.35 ) ) );
+					maxL.assign( r3.mul( 1.5 ).add( 0.5 ) );
+					life.assign( maxL );
+
+				} ).Else( () => { life.assign( 0.0 ); } );
+
+			} ).Else( () => {
+
+				const air = texture3D( sim.velA, pos.sub( uSimMin ).div( uSimSize ).clamp( 0.0, 1.0 ), 0 ).xyz;
+				vel.assign( mix( vel, air.mul( 1.1 ), min( uFrameDt.mul( 4.0 ), 1.0 ) ) );
+				vel.addAssign( vec3( 0.0, - 0.35, 0.0 ).mul( uFrameDt ) );
+				pos.addAssign( vel.mul( uFrameDt ) );
+				If( pos.y.greaterThan( 1.02 ).or( pos.z.lessThan( - 0.45 ) ), () => { life.assign( 0.0 ); } );
+
+			} );
+			P.assign( vec4( pos, life ) );
+			V.assign( vec4( vel, maxL ) );
+
+		} )().compute( NS );
+		const P = sPos.toAttribute(), V = sVel.toAttribute();
+		sPosN = P.xyz; sVelN = V.xyz;
+		lifeFrac = P.w.div( V.w.max( 0.001 ) ).clamp( 0, 1 );
+		alive = step( 0.0001, P.w );
+
+	} else {
+
+		// stateless sparks for the fallback
+		const i = instanceIndex, s1 = hash( i ), s2 = hash( i.add( 101 ) ), s3 = hash( i.add( 202 ) ), s4 = hash( i.add( 303 ) ), s5 = hash( i.add( 404 ) );
+		const per = s1.mul( 1.5 ).add( 0.8 ), ph = fract( uTime.div( per ).add( s2 ) ), age = ph.mul( per );
+		const cyc = floor( uTime.div( per ).add( s2 ) ).add( 100.0 );
+		const c1 = hash( cyc.mul( 7.0 ).add( s3.mul( 9999.0 ) ) ), c2 = hash( cyc.mul( 13.0 ).add( s4.mul( 9999.0 ) ) ), c3 = hash( cyc.mul( 3.0 ).add( s5.mul( 9999.0 ) ) );
+		const vy = s3.mul( 0.7 ).add( 0.45 ), wob = s4.mul( 5.0 ).add( 2.0 );
+		sPosN = vec3( c1.mul( 0.6 ).sub( 0.3 ).add( sin( age.mul( wob ).add( s5.mul( 6.28 ) ) ).mul( 0.04 ).mul( age ) ), age.mul( vy ).add( 0.22 ).sub( age.mul( age ).mul( 0.08 ) ), c2.mul( - 0.18 ).sub( 0.09 ) );
+		sVelN = vec3( sin( age.mul( wob ) ).mul( 0.15 ), vy.sub( age.mul( 0.16 ) ), 0.0 );
+		lifeFrac = ph.oneMinus();
+		alive = step( c3, uSpawn.mul( 12.0 ) ).mul( step( sPosN.y, 0.95 ) );
+
+	}
+	sparkMat.positionNode = sPosN;
+	const vv = cameraViewMatrix.mul( vec4( sVelN, 0 ) ).xyz;
+	sparkMat.rotationNode = atan( vv.y, vv.x );
+	sparkMat.scaleNode = vec2( length( vv.xy ).mul( 0.016 ).add( 0.0045 ), 0.0038 ).mul( alive ).mul( lifeFrac.mul( 0.6 ).add( 0.4 ) );
+	const dSpr = length( uv().sub( 0.5 ) ).mul( 2.0 );
+	const twinkle = hash( instanceIndex.add( floor( uTime.mul( 24.0 ) ).toUint().mul( 7 ) ) ).mul( 0.5 ).add( 0.7 );
+	sparkMat.colorNode = vec4( emberRamp( lifeFrac.mul( 0.75 ).add( 0.25 ) ).mul( uSparkGlow ).mul( lifeFrac.add( 0.2 ) ).mul( twinkle ), ss( 1.0, 0.0, dSpr ).mul( alive ) );
+	const sparks = new THREE.Sprite( sparkMat );
+	sparks.count = NS;
+	sparks.frustumCulled = false;
+	scene.add( sparks );
+
+	// ---------------- post: composite, bloom, tone map, FXAA, grain ----------------
+	const fire = firePass.getTextureNode( 'output' );
+	const hdr = vec4( sceneColor.rgb.mul( fire.a.oneMinus() ).add( fire.rgb ), 1.0 );
+	const glowPass = bloom( hdr, 0.2, 0.32, 1.1 );
+	const vig = ss( 1.35, 0.35, length( screenUV.sub( 0.5 ).mul( vec2( 2.0, 1.7 ) ) ) );
+	const graded = hdr.add( glowPass ).mul( mix( 0.4, 1.0, vig ) );
+	const aa = fxaa( renderOutput( graded ) );
+	const grain = hash( screenCoordinate.x.add( screenCoordinate.y.mul( 2111.0 ) ).add( float( frameId.mod( 997 ) ).mul( 4111.0 ) ) ).sub( 0.5 ).mul( 0.03 );
+	const pipeline = new THREE.RenderPipeline( renderer );
+	pipeline.outputColorTransform = false;
+	pipeline.outputNode = vec4( aa.rgb.add( grain ), 1.0 );
+
+	// ---------------- camera and the black frame around the screen ----------------
+	// A level camera, square on to the fire, solved so the front embers sit on the frame's bottom edge and the
+	// flames fill it to the top with the log set spanning most of the width; on narrow screens the width wins.
+	scene.add( camera );
+	const BEZEL = 0.1, TILT = 0, S = Math.sin( TILT ), Cz = Math.cos( TILT );
+	const E = new THREE.Vector3( 0, 0.062, 0.13 ), T = new THREE.Vector3( 0, 0.64, - 0.22 );
+	const frameMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.72, metalness: 0.15 } );
+	frameMat.colorNode = color( 0x141416 ).mul( nz( positionLocal.mul( 6.0 ) ).a.mul( 0.14 ).add( 0.93 ) );
+	let bezel = null;
+	const buildFrame = ( d ) => {
+
+		if ( bezel ) { camera.remove( bezel ); bezel.geometry.dispose(); }
+		const hh = d * Math.tan( THREE.MathUtils.degToRad( camera.fov / 2 ) ), hw = hh * camera.aspect;
+		const b = hh * BEZEL, iw = hw - b, ih = hh - b, r = Math.min( iw, ih ) * 0.025;
+		const shape = new THREE.Shape();
+		shape.moveTo( - hw * 2, - hh * 2 ); shape.lineTo( hw * 2, - hh * 2 ); shape.lineTo( hw * 2, hh * 2 ); shape.lineTo( - hw * 2, hh * 2 ); shape.lineTo( - hw * 2, - hh * 2 );
+		const hole = new THREE.Path();
+		hole.moveTo( - iw + r, - ih ); hole.lineTo( iw - r, - ih ); hole.quadraticCurveTo( iw, - ih, iw, - ih + r );
+		hole.lineTo( iw, ih - r ); hole.quadraticCurveTo( iw, ih, iw - r, ih ); hole.lineTo( - iw + r, ih );
+		hole.quadraticCurveTo( - iw, ih, - iw, ih - r ); hole.lineTo( - iw, - ih + r ); hole.quadraticCurveTo( - iw, - ih, - iw + r, - ih );
+		shape.holes.push( hole );
+		const depth = hh * 0.05, bev = hh * 0.006;
+		bezel = new THREE.Mesh( new THREE.ExtrudeGeometry( shape, { depth, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 6 } ), frameMat );
+		bezel.position.z = - d - depth;
+		camera.add( bezel );
+
+	};
+	// vertical (v) and horizontal (h) view coordinates of a point, for a camera aimed at (0, fy, -0.2) from distance d
+	const viewOf = ( P, fy, d ) => {
+
+		const ry = P.y - ( fy + d * S ), rz = P.z - ( - 0.2 + d * Cz ), depth = - ry * S - rz * Cz;
+		return { v: ( ry * Cz - rz * S ) / depth, h: P.x / depth };
+
+	};
+	const solveY = ( d, k ) => { // the fy that puts the front embers on the bottom edge
+
+		let lo = - 3, hi = 4;
+		for ( let i = 0; i < 40; i ++ ) { const m = ( lo + hi ) / 2; if ( viewOf( E, m, d ).v > - k ) lo = m; else hi = m; }
+		return ( lo + hi ) / 2;
+
+	};
+	const fit = () => {
+
+		const aspect = innerWidth / innerHeight, tanH = Math.tan( THREE.MathUtils.degToRad( camera.fov / 2 ) );
+		camera.aspect = aspect;
+		camera.updateProjectionMatrix();
+		const kv = tanH * ( 1 - BEZEL ) * 0.97, kh = tanH * aspect * ( 1 - BEZEL / aspect ) * 0.97;
+		const W = new THREE.Vector3( aspect < 1 ? 0.36 : 0.46, 0.12, 0.04 );
+		let lo = 0.3, hi = 12;
+		for ( let i = 0; i < 40; i ++ ) {
+
+			const d = ( lo + hi ) / 2, fy = solveY( d, kv );
+			if ( viewOf( T, fy, d ).v > kv || viewOf( W, fy, d ).h > kh ) lo = d; else hi = d;
+
+		}
+		const d = hi, fy = solveY( d, kv );
+		camera.position.set( 0, fy + d * S, - 0.2 + d * Cz );
+		camera.lookAt( 0, fy, - 0.2 );
+		buildFrame( Math.min( 0.8, ( camera.position.z - 0.2 ) * 0.85 ) );
+
+	};
+	fit();
+	addEventListener( 'resize', () => { renderer.setSize( innerWidth, innerHeight ); fit(); } );
+
+	// ---------------- interaction ----------------
+	const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane( new THREE.Vector3( 0, 0, 1 ), 0.17 );
+	const hit = new THREE.Vector3(), lastHit = new THREE.Vector3(), vTmp = new THREE.Vector3();
+	let dragging = false, downX = 0, downY = 0, downT = 0, lastT = 0, flare = 0, burst = 0;
+	const worldAt = ( e, out ) => {
+
+		ndc.set( e.clientX / innerWidth * 2 - 1, - ( e.clientY / innerHeight ) * 2 + 1 );
+		ray.setFromCamera( ndc, camera );
+		return ray.ray.intersectPlane( plane, out ) !== null;
+
+	};
+	const stoke = () => {
+
+		flare = Math.min( 1.4, flare + 0.8 );
+		burst = 0.14;
+		uPokePos.value.set( 0, 0.2, - 0.17 );
+		uPokeVel.value.set( 0, 2.4, 0 );
+		uPokeRadius.value = 0.3;
+		uPokeAmt.value = 1;
+
+	};
+	canvas.addEventListener( 'pointerdown', ( e ) => {
+
+		dragging = true;
+		try { canvas.setPointerCapture( e.pointerId ); } catch ( err ) { /* ignore */ }
+		downX = e.clientX; downY = e.clientY; downT = lastT = performance.now();
+		worldAt( e, lastHit );
+
+	} );
+	canvas.addEventListener( 'pointermove', ( e ) => {
+
+		if ( ! dragging || ! worldAt( e, hit ) ) return;
+		const now = performance.now(), dt = Math.max( ( now - lastT ) / 1000, 1 / 240 );
+		vTmp.copy( hit ).sub( lastHit ).divideScalar( dt ).clampLength( 0, 3.5 );
+		uPokePos.value.copy( hit );
+		uPokeVel.value.lerp( vTmp, 0.6 );
+		uPokeRadius.value = 0.11;
+		uPokeAmt.value = 1;
+		if ( vTmp.length() > 1.2 && Math.abs( hit.x ) < 0.45 && hit.y < 0.7 ) { burst = Math.max( burst, 0.02 ); flare = Math.min( 1.2, flare + 0.01 ); }
+		lastHit.copy( hit ); lastT = now;
+
+	} );
+	const endDrag = ( e ) => {
+
+		if ( ! dragging ) return;
+		dragging = false;
+		if ( Math.hypot( e.clientX - downX, e.clientY - downY ) < 8 && performance.now() - downT < 450 ) stoke();
+
+	};
+	canvas.addEventListener( 'pointerup', endDrag );
+	canvas.addEventListener( 'pointercancel', () => { dragging = false; } );
+
+	// ---------------- frame loop ----------------
+	let t = 0, frame = 0, perfAcc = 0, perfN = 0, downgrades = 0;
+	const frameStep = ( dtReal, draw = true ) => {
+
+		const dt = Math.min( Math.max( dtReal, 0.001 ), 1 / 30 );
+		t += dt; frame ++;
+		uTime.value = t;
+		uFrameDt.value = dt;
+		uSeed.value = ( frame * 7919 ) % 1000003;
+		const lv = state.level, ign = THREE.MathUtils.smoothstep( t, 0.3, 4.5 ), fl = flicker( t );
+		flare = Math.max( 0, flare - dt * 0.45 );
+		burst = Math.max( 0, burst - dt );
+
+		uEmitT.value = ( 0.6 + 0.55 * lv ) * ign * ( 1 + fl * 0.8 ) * ( 1 + 0.35 * flare );
+		uBurnLo.value = 0.47 - 0.16 * lv - 0.08 * flare;
+		uEmber.value = ( 0.45 + 0.55 * THREE.MathUtils.smoothstep( t, 0, 3 ) ) * ( 0.75 + 0.35 * lv ) * ( 1 + fl * 0.4 );
+		uSpawn.value = burst > 0 ? 1 : ( 0.003 + 0.016 * lv ) * ign * ( 1 + 2 * flare );
+		uPokeAmt.value *= Math.pow( 0.004, dt );
+		if ( uPokeAmt.value < 0.01 ) uPokeAmt.value = 0;
+
+		const li = ( 1.6 + 2.6 * lv ) * ign * ( 1 + fl * 1.3 ) * ( 1 + 0.4 * flare );
+		fireLight.intensity = li * 0.7;
+		glowLight.intensity = ( 0.08 + 0.15 * li ) * ( 0.8 + 0.2 * THREE.MathUtils.smoothstep( t, 0, 3 ) );
+		bounceLight.intensity = 0.08 + 0.4 * li;
+		fireLight.position.set( vn( t * 2.3 + 3 ) * 0.035, 0.46 + vn( t * 3.1 + 9 ) * 0.04, - 0.17 + vn( t * 1.7 + 5 ) * 0.02 );
+		fireLight.color.setRGB( 1, 0.44 + fl * 0.25, 0.16 + fl * 0.1 );
+
+		if ( sim ) {
+
+			uDt.value = Math.min( dt, 1 / 40 );
+			sim.step( renderer );
+			renderer.compute( sparkUpdate );
+
+		}
+		if ( draw ) pipeline.render();
+
+		// gentle automatic quality drop on slow machines
+		if ( ! MANUAL && t > 4 && downgrades < 2 ) {
+
+			perfAcc += dtReal; perfN ++;
+			if ( perfN === 90 ) {
+
+				if ( perfAcc / perfN > 1 / 34 ) {
+
+					downgrades ++;
+					renderer.setPixelRatio( Math.max( 0.75, renderer.getPixelRatio() * 0.75 ) );
+					fireScale = Math.max( 0.33, fireScale * 0.8 );
+					firePass.setResolutionScale( fireScale );
+
+				}
+				perfAcc = 0; perfN = 0;
+
+			}
+
+		}
+
+	};
+
+	frameStep( 1 / 60 );
+	running = true;
+	setTimeout( () => { loader.classList.add( 'gone' ); wake(); }, 400 );
+
+	if ( MANUAL ) {
+
+		window.__fp = {
+			step( n, dt = 1 / 60 ) { for ( let i = 0; i < n; i ++ ) frameStep( dt, i === n - 1 ); },
+			set( k, v ) { ( { buoy: uBuoy, turb: uTurb, turbScale: uTurbScale, cool: uCool, dissip: uDissip, intensity: uFireIntensity, decay: uTurbDecay, damp: uDamp } )[ k ].value = v; },
+			light( a ) { fireLight.intensity = a; },
+			stoke, mode: useSim ? 'sim' : 'fallback', grid: [ GX, GY, GZ ], renderer, lights: { fireLight, glowLight, bounceLight }
+		};
+
+	} else {
+
+		let last = performance.now();
+		renderer.setAnimationLoop( () => {
+
+			const now = performance.now();
+			frameStep( ( now - last ) / 1000 );
+			last = now;
+
+		} );
+
+	}
+
+}
+
+// ---------------------------------------------------------------------------
+// The fluid solver: semi-Lagrangian advection, curl-noise turbulence,
+// buoyancy and a Jacobi pressure projection, all in WebGPU compute shaders.
+// ---------------------------------------------------------------------------
+
+function createSim( { GX, GY, GZ, curlTex } ) {
+
+	const CELLS = GX * GY * GZ, JACOBI = 4;
+	const mk = ( name ) => {
+
+		const t = new THREE.Storage3DTexture( GX, GY, GZ );
+		t.name = name;
+		t.format = THREE.RGBAFormat;
+		t.type = THREE.HalfFloatType;
+		t.minFilter = t.magFilter = THREE.LinearFilter;
+		t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping;
+		return t;
+
+	};
+	const velA = mk( 'velA' ), velB = mk( 'velB' ), dyeA = mk( 'dyeA' ), dyeB = mk( 'dyeB' ), divT = mk( 'div' ), prA = mk( 'pA' ), prB = mk( 'pB' );
+	const dye = texture3D( dyeA ), dyeWrite = storageTexture( dyeB ).toWriteOnly();
+	const CURL = texture3D( curlTex );
+	const dims = vec3( GX, GY, GZ ), TX = 1 / GX, TY = 1 / GY, TZ = 1 / GZ;
+	const vox = ( id ) => uvec3( id.mod( GX ), id.div( GX ).mod( GY ), id.div( GX * GY ) );
+	const toUVW = ( c ) => vec3( c ).add( 0.5 ).div( dims );
+	const toWorld = ( uvw ) => uvw.mul( uSimSize ).add( uSimMin );
+
+	// emitters: thin shells around the logs, strongest on top, broken into patches that drift
+	const logShell = ( p, L ) => {
+
+		const a = vec3( L.a.x, L.a.y, L.a.z ), ba = vec3( L.b.x - L.a.x, L.b.y - L.a.y, L.b.z - L.a.z ), bb = L.len * L.len;
+		const pa = p.sub( a ), h = clamp( dot( pa, ba ).div( bb ), 0.0, 1.0 ), dv = pa.sub( ba.mul( h ) ), d = length( dv );
+		const shell = ss( L.r + 0.03, L.r + 0.006, d ).mul( smoothstep( L.r - 0.025, L.r - 0.004, d ) );
+		const top = smoothstep( - 0.3, 0.55, dv.y.div( max( d, 0.001 ) ) );
+		const ends = smoothstep( 0.0, 0.1, h ).mul( ss( 1.0, 0.9, h ) ).mul( 0.6 ).add( 0.4 );
+		return shell.mul( top.mul( 0.9 ).add( 0.1 ) ).mul( ends );
+
+	};
+	const emitter = ( p ) => {
+
+		let m = logShell( p, LOGS[ 0 ] );
+		for ( let i = 1; i < LOGS.length; i ++ ) m = max( m, logShell( p, LOGS[ i ] ) );
+		m = m.mul( ss( 0.52, 0.06, abs( p.x ) ).mul( 0.8 ).add( 0.2 ) );
+		const burner = ss( 0.04, 0.0, abs( p.y.sub( 0.1 ) ) ).mul( ss( 0.34, 0.1, abs( p.x ) ) ).mul( ss( 0.08, 0.02, abs( p.z.add( 0.2 ) ) ) );
+		const burn = smoothstep( uBurnLo, uBurnLo.add( 0.28 ), fbm( nz( p.mul( vec3( 1.7, 1.2, 1.7 ) ).add( vec3( uTime.mul( 0.021 ), uTime.mul( - 0.043 ), 0.5 ) ) ) ) );
+		const nf = nz( p.mul( vec3( 4.0, 2.5, 4.0 ) ).add( vec3( 0.0, uTime.mul( - 0.6 ), uTime.mul( 0.13 ) ) ) );
+		const bed = ss( 0.115, 0.085, p.y ).mul( ss( 0.36, 0.26, abs( p.x ) ) ).mul( ss( 0.17, 0.11, abs( p.z.add( 0.19 ) ) ) );
+		return max( max( m.mul( burn ).mul( nf.g.mul( 0.9 ).add( 0.45 ) ), burner.mul( nf.b.mul( 1.1 ).add( 0.2 ) ) ), bed.mul( 0.3 ).mul( nf.r ) );
+
+	};
+
+	const advectVel = Fn( () => {
+
+		const c = vox( instanceIndex ), uvw = toUVW( c );
+		const vel = texture3D( velA, uvw, 0 ).xyz;
+		const v = texture3D( velA, uvw.sub( vel.div( uSimSize ).mul( uDt ) ), 0 ).xyz.toVar();
+		const d = dye.sample( uvw ).level( 0 ), smoke = d.r, temp = d.g, age = d.b;
+		v.addAssign( vec3( 0.0, temp.mul( uBuoy ).sub( smoke.mul( uWeight ) ), 0.0 ).mul( uDt ) );
+		const wp = toWorld( uvw );
+		const curl1 = CURL.sample( wp.mul( uTurbScale ).add( vec3( 0.0, age.mul( - 0.9 ).sub( uTime.mul( 0.3 ) ), age.mul( 0.21 ) ) ) ).level( 0 ).xyz;
+		v.addAssign( curl1.mul( uTurb ).mul( temp ).mul( exp( age.mul( uTurbDecay ).negate() ) ).mul( uDt ) );
+		const curl2 = CURL.sample( wp.mul( uTurbScale.mul( 0.45 ) ).add( vec3( 0.37, uTime.mul( 0.11 ), uTime.mul( 0.05 ) ) ) ).level( 0 ).xyz;
+		v.addAssign( curl2.mul( uTurb.mul( 0.3 ) ).mul( smoke.add( temp.mul( 0.5 ) ) ).mul( uDt ) );
+		const f = smoothstep( 0.0, uPokeRadius, wp.distance( uPokePos ) ).oneMinus().mul( uPokeAmt );
+		v.addAssign( uPokeVel.sub( v ).mul( f ).mul( min( uDt.mul( 12.0 ), 1.0 ) ) );
+		v.mulAssign( max( float( 1 ).sub( uDamp.mul( uDt ) ), 0.0 ) );
+		const exz = min( uvw.xz, vec2( 1.0 ).sub( uvw.xz ) );
+		v.mulAssign( smoothstep( 0.0, 0.05, min( exz.x, exz.y ) ).mul( smoothstep( 0.0, 0.04, uvw.y ) ) );
+		textureStore( velB, c, vec4( v, 0.0 ) ).toWriteOnly();
+
+	} )().compute( CELLS );
+
+	const divergence = Fn( () => {
+
+		const c = vox( instanceIndex ), uvw = toUVW( c );
+		const vR = texture3D( velB, uvw.add( vec3( TX, 0, 0 ) ), 0 ).x, vL = texture3D( velB, uvw.sub( vec3( TX, 0, 0 ) ), 0 ).x;
+		const vU = texture3D( velB, uvw.add( vec3( 0, TY, 0 ) ), 0 ).y, vD = texture3D( velB, uvw.sub( vec3( 0, TY, 0 ) ), 0 ).y;
+		const vF = texture3D( velB, uvw.add( vec3( 0, 0, TZ ) ), 0 ).z, vB = texture3D( velB, uvw.sub( vec3( 0, 0, TZ ) ), 0 ).z;
+		textureStore( divT, c, vec4( vR.sub( vL ).add( vU.sub( vD ) ).add( vF.sub( vB ) ).mul( 0.5 ), 0, 0, 0 ) ).toWriteOnly();
+
+	} )().compute( CELLS );
+
+	const jacobi = ( src, dst ) => Fn( () => {
+
+		const c = vox( instanceIndex ), uvw = toUVW( c );
+		const s = ( o ) => texture3D( src, uvw.add( o ), 0 ).x;
+		const sum = s( vec3( TX, 0, 0 ) ).add( s( vec3( - TX, 0, 0 ) ) ).add( s( vec3( 0, TY, 0 ) ) ).add( s( vec3( 0, - TY, 0 ) ) ).add( s( vec3( 0, 0, TZ ) ) ).add( s( vec3( 0, 0, - TZ ) ) );
+		textureStore( dst, c, vec4( sum.sub( texture3D( divT, uvw, 0 ).x ).div( 6.0 ), 0, 0, 0 ) ).toWriteOnly();
+
+	} )().compute( CELLS );
+	const jAB = jacobi( prA, prB ), jBA = jacobi( prB, prA );
+
+	const project = Fn( () => {
+
+		const c = vox( instanceIndex ), uvw = toUVW( c );
+		const s = ( o ) => texture3D( prA, uvw.add( o ), 0 ).x;
+		const grad = vec3( s( vec3( TX, 0, 0 ) ).sub( s( vec3( - TX, 0, 0 ) ) ), s( vec3( 0, TY, 0 ) ).sub( s( vec3( 0, - TY, 0 ) ) ), s( vec3( 0, 0, TZ ) ).sub( s( vec3( 0, 0, - TZ ) ) ) ).mul( 0.5 );
+		textureStore( velA, c, vec4( texture3D( velB, uvw, 0 ).xyz.sub( grad ), 0 ) ).toWriteOnly();
+
+	} )().compute( CELLS );
+
+	const advectDye = Fn( () => {
+
+		const c = vox( instanceIndex ), uvw = toUVW( c );
+		const vel = texture3D( velA, uvw, 0 ).xyz;
+		const prev = uvw.sub( vel.div( uSimSize ).mul( uDt ) );
+		const d = dye.sample( prev ).level( 0 );
+		const smoke = d.r.mul( max( float( 1 ).sub( uDissip.mul( uDt ) ), 0.0 ) ).toVar();
+		const temp = d.g.mul( max( float( 1 ).sub( uCool.mul( uDt ) ), 0.0 ) ).toVar();
+		const age = dye.sample( floor( prev.mul( dims ) ).add( 0.5 ).div( dims ) ).level( 0 ).b.add( uDt ).toVar();
+		const wp = toWorld( uvw );
+		If( wp.y.lessThan( 0.38 ), () => {
+
+			const src = emitter( wp ).toVar();
+			If( src.greaterThan( 0.002 ), () => {
+
+				temp.assign( max( temp, src.mul( uEmitT ).mul( 1.6 ).min( 1.3 ) ) );
+				smoke.addAssign( src.mul( uEmitSmoke ).mul( uDt ) );
+				age.assign( age.mul( src.clamp( 0.0, 1.0 ).oneMinus() ) );
+
+			} );
+
+		} );
+		If( smoke.add( temp ).lessThan( 0.01 ), () => { age.assign( 0.0 ); } );
+		textureStore( dyeWrite, c, vec4( smoke.clamp( 0.0, 4.0 ), temp.clamp( 0.0, 2.0 ), age, 1.0 ) ).toWriteOnly();
+
+	} )().compute( CELLS );
+
+	return {
+		dye, velA,
+		step( renderer ) {
+
+			renderer.compute( advectVel );
+			renderer.compute( divergence );
+			for ( let i = 0; i < JACOBI; i ++ ) renderer.compute( i % 2 === 0 ? jAB : jBA );
+			renderer.compute( project );
+			renderer.compute( advectDye );
+			const tmp = dye.value;
+			dye.value = dyeWrite.value;
+			dyeWrite.value = tmp;
+
+		}
+	};
+
+}
+
+boot().catch( ( err ) => {
+
+	console.error( err );
+	say( 'The fire would not light in this browser.', 'It needs WebGPU or WebGL 2. Recent Chrome, Edge, Safari or Firefox should work. (' + ( err && err.message ? err.message : err ) + ')' );
+
+} );
+}
+</script>
+</body>
+</html>
